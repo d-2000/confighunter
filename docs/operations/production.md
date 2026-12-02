@@ -94,8 +94,8 @@ Rotation is a two-phase operation. Never remove an old key merely because a new 
 
 1. Make a verified database backup and an encrypted off-host backup of the current keyring.
 2. Generate a new random 32-byte key with a new, never-reused key ID. Add it to the keyring JSON while retaining every old key.
-3. Set `CONFIG_ENCRYPTION_ACTIVE_KEY_ID` to the new ID. Restarting the worker makes all new payloads use the new key while old payloads remain decryptable.
-4. Stop the worker during the re-encryption pass to prevent concurrent writes:
+3. Set `CONFIG_ENCRYPTION_ACTIVE_KEY_ID` to the new ID in `.env`, but do not restart the worker yet.
+4. Stop the worker before rotation so it cannot write concurrently and the rotation utility is the only writer:
    `docker compose stop worker`.
 5. Validate every old ciphertext without changing rows (read-only is the default):
    `docker compose run --rm rotate-keys`.
@@ -104,7 +104,7 @@ Rotation is a two-phase operation. Never remove an old key merely because a new 
    Without `--apply`, the tool only validates and counts rows; with `--apply`, it processes 100 rows per transaction, authenticates/decrypts with each row's stored key ID, re-encrypts with the active key, and updates the key ID atomically. It aborts on unknown keys, authentication failures, or concurrent row changes.
 7. Verify no rows remain on old key IDs:
    `docker compose exec -T postgres psql -U confighunter -d confighunter -c "SELECT encryption_key_id, count(*) FROM config_versions GROUP BY encryption_key_id ORDER BY encryption_key_id;"`.
-8. Restart the worker: `docker compose up -d worker`. Keep old keys in encrypted escrow until every database backup containing ciphertext encrypted by them has expired and been securely deleted.
+8. Restart the worker: `docker compose up -d worker`. It now loads the new active key for writes. Keep old keys in encrypted escrow until every database backup containing ciphertext encrypted by them has expired and been securely deleted.
 
 If rotation fails, leave all keys in the keyring. Completed batches are committed, so rerunning the command safely continues with remaining rows. Never discard an old key to resolve a decryption error.
 

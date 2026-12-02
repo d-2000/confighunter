@@ -43,15 +43,23 @@ func integrationDB(t *testing.T) *pgxpool.Pool {
 		db.Close()
 		t.Fatal(err)
 	}
+	const integrationLockID int64 = 0x4348494E54454752
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", integrationLockID); err != nil {
+		_ = conn.Close(ctx)
+		db.Close()
+		t.Fatal(err)
+	}
 	if err := (migrate.Runner{Files: migrations.Files}).Apply(ctx, conn); err != nil {
 		conn.Close(ctx)
 		db.Close()
 		t.Fatal(err)
 	}
-	if err := conn.Close(ctx); err != nil {
-		db.Close()
-		t.Fatal(err)
-	}
+	t.Cleanup(func() {
+		unlockCtx, unlockCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer unlockCancel()
+		_, _ = conn.Exec(unlockCtx, "SELECT pg_advisory_unlock($1)", integrationLockID)
+		_ = conn.Close(unlockCtx)
+	})
 	_, err = db.Exec(ctx, `TRUNCATE collector_audit_events, job_events, job_attempts, jobs, source_config_links, config_versions, configs, source_snapshots, sources CASCADE`)
 	if err != nil {
 		db.Close()

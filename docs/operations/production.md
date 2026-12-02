@@ -50,7 +50,7 @@ Create a GitHub Environment named `production` and configure required reviewers 
 - `DEPLOY_SSH_PRIVATE_KEY`: deployment private key.
 - `DEPLOY_KNOWN_HOSTS`: pre-verified SSH host-key line(s); do not generate trust dynamically during deployment.
 
-The server-side Git checkout must independently have read-only access to this private repository. The workflow only runs from `main`, uses strict SSH host-key checking, serializes production rollouts, builds the application image, starts PostgreSQL, creates and verifies a database backup, applies migrations, and then updates the server and worker. Dispatch it manually from GitHub Actions only after the VPS and Environment gate are ready.
+The server-side Git checkout must independently have read-only access to this private repository. The workflow only runs from `main`, uses strict SSH host-key checking, serializes production rollouts, builds the application image, starts PostgreSQL, creates and verifies a database backup, applies migrations, and then updates the server and worker. Dispatch it manually from GitHub Actions only after the VPS and Environment gate are ready, and tick the required `confirm_production` checkbox after verifying the target and backup.
 
 ## 4. Backup and apply migrations
 

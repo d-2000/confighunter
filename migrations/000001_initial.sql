@@ -134,3 +134,4 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+\nINSERT INTO schema_migrations (version) VALUES (1) ON CONFLICT DO NOTHING;\n

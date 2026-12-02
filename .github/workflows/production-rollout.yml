@@ -2,6 +2,12 @@ name: Production migration and rollout
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm_production:
+        description: I verified the target host, backup destination, keyring and approval gate
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,7 +18,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.confirm_production
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production

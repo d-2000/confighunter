@@ -16,6 +16,7 @@ import (
 type Envelope struct {
 	keyID string
 	aead  cipher.AEAD
+	keys  map[string]cipher.AEAD
 }
 
 func NewEnvelope(keyID, encodedKey string) (*Envelope, error) {
@@ -37,7 +38,7 @@ func NewEnvelope(keyID, encodedKey string) (*Envelope, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pipeline: initialize GCM: %w", err)
 	}
-	return &Envelope{keyID: keyID, aead: aead}, nil
+	return &Envelope{keyID: keyID, aead: aead, keys: map[string]cipher.AEAD{keyID: aead}}, nil
 }
 
 func (e *Envelope) KeyID() string {
@@ -59,16 +60,28 @@ func (e *Envelope) Seal(plaintext, associatedData []byte) ([]byte, error) {
 }
 
 func (e *Envelope) Open(ciphertext, associatedData []byte) ([]byte, error) {
-	if e == nil || e.aead == nil {
+	if e == nil {
 		return nil, errors.New("pipeline: encryption is not configured")
 	}
-	if len(ciphertext) < e.aead.NonceSize() {
+	return e.OpenWithKeyID(e.keyID, ciphertext, associatedData)
+}
+
+// OpenWithKeyID decrypts a payload using the key ID stored beside its ciphertext.
+func (e *Envelope) OpenWithKeyID(keyID string, ciphertext, associatedData []byte) ([]byte, error) {
+	if e == nil {
+		return nil, errors.New("pipeline: encryption is not configured")
+	}
+	aead := e.keys[keyID]
+	if aead == nil {
+		return nil, fmt.Errorf("pipeline: encryption key %q is not present in keyring", keyID)
+	}
+	if len(ciphertext) < aead.NonceSize() {
 		return nil, errors.New("pipeline: ciphertext is truncated")
 	}
-	nonce, body := ciphertext[:e.aead.NonceSize()], ciphertext[e.aead.NonceSize():]
-	plain, err := e.aead.Open(nil, nonce, body, associatedData)
+	nonce, body := ciphertext[:aead.NonceSize()], ciphertext[aead.NonceSize():]
+	plain, err := aead.Open(nil, nonce, body, associatedData)
 	if err != nil {
-		return nil, fmt.Errorf("pipeline: decrypt payload: %w", err)
+		return nil, fmt.Errorf("pipeline: decrypt payload with key %q: %w", keyID, err)
 	}
 	return plain, nil
 }

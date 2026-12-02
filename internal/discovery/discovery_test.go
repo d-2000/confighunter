@@ -27,7 +27,7 @@ func TestNormalizeCandidateRejectsUnsafeURLs(t *testing.T) {
 		"https://192.0.2.1/feed", "https://198.18.0.1/feed", "https://224.0.0.1/feed",
 		"https://user:pass@example.com/feed", "https://example.com:8443/feed",
 		"https://[fe80::1%25eth0]/feed", "https://[::1]/feed", "https://[fc00::1]/feed",
-		"https://[2001:db8::1]/feed",
+		"https://[2001:db8::1]/feed", "https://[64:ff9b::c0a8:101]/feed",
 	}
 	for _, raw := range cases {
 		t.Run(raw, func(t *testing.T) {

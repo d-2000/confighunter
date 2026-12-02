@@ -202,7 +202,6 @@ func TestQueueCompletionRejectsStaleLease(t *testing.T) {
 	}
 }
 
-
 func TestQueueRetryTracksAttemptsAndEventuallySucceeds(t *testing.T) {
 	db := integrationDB(t)
 	ctx := context.Background()

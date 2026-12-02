@@ -77,17 +77,15 @@ Do not treat a successful local/CI migration as proof that the destination datab
 
 ## 5. Controlled worker, job, and audit test
 
-Choose an existing `active` source whose registered HTTPS URL is suitable for a real fetch. Obtain its UUID from the trusted source registry/database; do not pass a URL to the smoke script.
-
-With the worker running:
+No active source is required for the controlled operational smoke test. It uses a sentinel job type that the worker intentionally rejects after claiming, so it exercises the live worker poll/claim/attempt/completion path without making an external HTTP request. It refuses to run unless the worker is healthy and the collector queue is idle.
 
 ```sh
-SOURCE_ID="<registered-active-source-uuid>" bash ./ops/smoke-test.sh
+bash ./ops/smoke-test.sh
 ```
 
-The script refuses non-active or unknown sources, creates one one-attempt `collect_source` job, waits up to 120 seconds, and verifies a terminal job status, attempt/job-event history, and at least one durable audit event. It reports counts and job status, not the source URL or credentials. A source/network rejection fails the smoke test and should be investigated rather than bypassing fetch policy.
+The script waits up to 120 seconds for the sentinel job to reach its expected `failed` terminal state, checks its lease/attempt/job-event history, then writes and reads one explicit `ops_smoke` audit event. The failed sentinel job and audit row are intentionally retained as operational evidence. No source URL, credentials, or external host are fetched. This smoke test validates worker queue operations and durable audit storage; it is not a network-fetch test.
 
-CI also runs PostgreSQL-backed end-to-end job tests (including retry and lease fencing), a durable audit insert/read test, migration idempotency, and keyring unit tests. These validate the software against CI's disposable PostgreSQL; the smoke script is the separate destination-environment check.
+CI additionally runs PostgreSQL-backed end-to-end collection tests (including retry and lease fencing), a durable audit logger insert/read test, migration idempotency, and keyring unit tests. A real-source fetch test should be a separate later check using an operator-selected registered HTTPS source.
 
 ## 6. Encryption key rotation
 

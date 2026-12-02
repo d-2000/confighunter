@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"errors"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
@@ -222,7 +223,7 @@ func TestFetcherAcceptsBoundedGzipAndRejectsExpansionBomb(t *testing.T) {
 		t.Fatalf("error = %v; want decompression ratio rejection", err)
 	}
 	_, err = readBoundedDecodedBody(strings.NewReader("data"), "br", 1024)
-	if err != ErrUnsupportedContentEncoding {
+	if !errors.Is(err, ErrUnsupportedContentEncoding) {
 		t.Fatalf("error = %v; want unsupported encoding", err)
 	}
 }

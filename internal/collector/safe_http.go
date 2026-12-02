@@ -184,6 +184,9 @@ func validateURL(raw string) (*url.URL, error) {
 	if err != nil {
 		return nil, err
 	}
+	if strings.HasSuffix(u.Host, ":") {
+		return nil, fmt.Errorf("%w: empty port", ErrUnsafeURL)
+	}
 	port := u.Port()
 	if port != "" && port != "443" {
 		return nil, fmt.Errorf("%w: only port 443 is allowed", ErrUnsafeURL)
@@ -199,9 +202,7 @@ func validateURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// NewSafeHTTPClient returns an HTTPS-only client. Proxy environment variables
-// are intentionally ignored because they would move the socket boundary away
-// from the destination whose IP this package validates and pins.
+// newSafeHTTPClient builds an HTTPS-only client with no environment proxy.
 func newSafeHTTPClient(resolver Resolver, dialer ContextDialer) *http.Client {
 	safeDialer := &SafeDialer{resolver: resolver, dialer: dialer}
 	if resolver == nil {
@@ -240,9 +241,10 @@ func newSafeHTTPClient(resolver Resolver, dialer ContextDialer) *http.Client {
 }
 
 type FetchResult struct {
-	StatusCode  int
-	ContentType string
-	Body        []byte
+	StatusCode     int
+	ContentType    string
+	ContentEncoding string
+	Body           []byte
 }
 
 // Fetcher owns a guarded client so callers cannot accidentally pass an
@@ -289,7 +291,7 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, maxBytes int64) (Fet
 	if err != nil {
 		return FetchResult{}, err
 	}
-	return FetchResult{StatusCode: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: body}, nil
+	return FetchResult{StatusCode: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), ContentEncoding: resp.Header.Get("Content-Encoding"), Body: body}, nil
 }
 
 func readLimitedBody(body io.Reader, maxBytes int64) ([]byte, error) {

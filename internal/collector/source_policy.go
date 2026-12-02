@@ -46,7 +46,7 @@ func NewSourceLimiter(maxConcurrent int, minInterval time.Duration) *SourceLimit
 }
 
 func (l *SourceLimiter) acquire(sourceID string, now time.Time) (func(), error) {
-	if l == nil || sourceID == "" || len(sourceID) > 128 || strings.TrimSpace(sourceID) != sourceID {
+	if l == nil || !validSourceID(sourceID) {
 		return nil, ErrInvalidSourceID
 	}
 	l.mu.Lock()
@@ -116,4 +116,17 @@ func audit(ctx context.Context, logger AuditLogger, event AuditEvent) error {
 		return fmt.Errorf("collector: audit event failed: %w", err)
 	}
 	return nil
+}
+
+func validSourceID(sourceID string) bool {
+	if sourceID == "" || len(sourceID) > 128 || strings.TrimSpace(sourceID) != sourceID {
+		return false
+	}
+	for _, r := range sourceID {
+		if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
+			!(r >= '0' && r <= '9') && r != '-' && r != '_' && r != '.' {
+			return false
+		}
+	}
+	return true
 }

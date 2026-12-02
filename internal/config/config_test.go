@@ -21,27 +21,41 @@ func setValidEnvironment(t *testing.T) {
 func TestLoadValidConfiguration(t *testing.T) {
 	setValidEnvironment(t)
 	got, err := Load()
-	if err != nil { t.Fatalf("Load() error = %v", err) }
-	if got.HTTPAddr != "127.0.0.1:8080" { t.Fatalf("HTTPAddr = %q", got.HTTPAddr) }
-	if got.HTTPReadTimeout != 5*time.Second { t.Fatalf("HTTPReadTimeout = %v", got.HTTPReadTimeout) }
-	if got.DatabaseMaxConns != 5 || got.DatabaseMinConns != 1 { t.Fatalf("unexpected pool limits: %d/%d", got.DatabaseMinConns, got.DatabaseMaxConns) }
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if got.HTTPAddr != "127.0.0.1:8080" {
+		t.Fatalf("HTTPAddr = %q", got.HTTPAddr)
+	}
+	if got.HTTPReadTimeout != 5*time.Second {
+		t.Fatalf("HTTPReadTimeout = %v", got.HTTPReadTimeout)
+	}
+	if got.DatabaseMaxConns != 5 || got.DatabaseMinConns != 1 {
+		t.Fatalf("unexpected pool limits: %d/%d", got.DatabaseMinConns, got.DatabaseMaxConns)
+	}
 }
 
 func TestInvalidPoolLimits(t *testing.T) {
 	setValidEnvironment(t)
 	t.Setenv("DATABASE_MAX_CONNS", "2")
 	t.Setenv("DATABASE_MIN_CONNS", "3")
-	if _, err := Load(); err == nil { t.Fatal("Load() expected invalid pool limits error") }
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() expected invalid pool limits error")
+	}
 }
 
 func TestInvalidDuration(t *testing.T) {
 	setValidEnvironment(t)
 	t.Setenv("HTTP_READ_TIMEOUT", "not-a-duration")
-	if _, err := Load(); err == nil { t.Fatal("Load() expected invalid duration error") }
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() expected invalid duration error")
+	}
 }
 
 func TestEmptyRequiredValue(t *testing.T) {
 	setValidEnvironment(t)
 	t.Setenv("HTTP_ADDR", "")
-	if _, err := Load(); err == nil { t.Fatal("Load() expected empty HTTP_ADDR error") }
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() expected empty HTTP_ADDR error")
+	}
 }

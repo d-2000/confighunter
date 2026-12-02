@@ -18,42 +18,56 @@ type SourceFetcher interface {
 }
 
 type Processor struct {
-	db *pgxpool.Pool
-	fetcher SourceFetcher
+	db       *pgxpool.Pool
+	fetcher  SourceFetcher
 	envelope *Envelope
-	maxBody int64
+	maxBody  int64
 }
 
 // NewProcessor accepts only the production guarded Collector.Fetcher. Tests in
 // this package may inject a fake behind the private SourceFetcher interface.
 func NewProcessor(db *pgxpool.Pool, fetcher *collector.Fetcher, envelope *Envelope, maxBody int64) (*Processor, error) {
-	if db == nil || fetcher == nil || envelope == nil { return nil, errors.New("pipeline: database, guarded collector fetcher, and encryption envelope are required") }
+	if db == nil || fetcher == nil || envelope == nil {
+		return nil, errors.New("pipeline: database, guarded collector fetcher, and encryption envelope are required")
+	}
 	return newProcessor(db, fetcher, envelope, maxBody), nil
 }
 
 func newProcessor(db *pgxpool.Pool, fetcher SourceFetcher, envelope *Envelope, maxBody int64) *Processor {
-	if maxBody <= 0 || maxBody > 8<<20 { maxBody = 2 << 20 }
+	if maxBody <= 0 || maxBody > 8<<20 {
+		maxBody = 2 << 20
+	}
 	return &Processor{db: db, fetcher: fetcher, envelope: envelope, maxBody: maxBody}
 }
 
 func (p *Processor) ProcessSource(ctx context.Context, sourceID string) error {
 	var canonicalURL, status string
 	err := p.db.QueryRow(ctx, `SELECT canonical_url, status FROM sources WHERE id = $1`, sourceID).Scan(&canonicalURL, &status)
-	if err != nil { return fmt.Errorf("pipeline: load source: %w", err) }
-	if status != "pending" && status != "active" { return fmt.Errorf("pipeline: source is not collectable") }
+	if err != nil {
+		return fmt.Errorf("pipeline: load source: %w", err)
+	}
+	if status != "pending" && status != "active" {
+		return errors.New("pipeline: source is not collectable")
+	}
 
 	started := time.Now()
 	fetched, fetchErr := p.fetcher.Fetch(ctx, sourceID, canonicalURL, p.maxBody)
 	if fetchErr != nil {
-		p.recordFailure(ctx, sourceID, "network_error", safeErrorCode(fetchErr), time.Since(started))
+		if recordErr := p.recordFailure(ctx, sourceID, "network_error", safeErrorCode(fetchErr), time.Since(started)); recordErr != nil {
+			return errors.Join(fetchErr, recordErr)
+		}
 		return fetchErr
 	}
 	configs, parseErr := ParseConfigs(fetched.Body)
 	bodyHash := sha256.Sum256(fetched.Body)
 	fetchStatus, errorCode := "success", ""
-	if parseErr != nil { fetchStatus, errorCode = "rejected", "no_valid_configs" }
+	if parseErr != nil {
+		fetchStatus, errorCode = "rejected", "no_valid_configs"
+	}
 	tx, err := p.db.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil { return fmt.Errorf("pipeline: begin persistence: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: begin persistence: %w", err)
+	}
 	defer tx.Rollback(ctx)
 
 	var snapshotID string
@@ -64,23 +78,35 @@ func (p *Processor) ProcessSource(ctx context.Context, sourceID string) error {
 		RETURNING id`,
 		sourceID, fetchStatus, fetched.StatusCode, fetched.ContentType, hex.EncodeToString(bodyHash[:]),
 		len(fetched.Body), len(configs), nullableString(errorCode), time.Since(started).Milliseconds()).Scan(&snapshotID)
-	if err != nil { return fmt.Errorf("pipeline: persist source snapshot: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: persist source snapshot: %w", err)
+	}
 
 	if parseErr == nil {
 		for _, cfg := range configs {
-			if err := p.persistConfig(ctx, tx, sourceID, snapshotID, cfg); err != nil { return err }
+			if err := p.persistConfig(ctx, tx, sourceID, snapshotID, cfg); err != nil {
+				return err
+			}
 		}
 	}
 	_, err = tx.Exec(ctx, `
-		UPDATE sources SET last_checked_at = now(),
+		UPDATE sources SET
+			status = CASE WHEN status = 'pending' AND $2 = 'success' THEN 'active' ELSE status END,
+			last_checked_at = now(),
 			last_success_at = CASE WHEN $2 = 'success' THEN now() ELSE last_success_at END,
 			consecutive_failures = CASE WHEN $2 = 'success' THEN 0 ELSE consecutive_failures + 1 END,
 			next_fetch_at = now() + make_interval(secs => polling_interval_seconds),
 			updated_at = now()
 		WHERE id = $1`, sourceID, fetchStatus)
-	if err != nil { return fmt.Errorf("pipeline: update source lifecycle: %w", err) }
-	if err := tx.Commit(ctx); err != nil { return fmt.Errorf("pipeline: commit source result: %w", err) }
-	if parseErr != nil { return parseErr }
+	if err != nil {
+		return fmt.Errorf("pipeline: update source lifecycle: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("pipeline: commit source result: %w", err)
+	}
+	if parseErr != nil {
+		return parseErr
+	}
 	return nil
 }
 
@@ -90,20 +116,26 @@ func (p *Processor) persistConfig(ctx context.Context, tx pgx.Tx, sourceID, snap
 		VALUES ($1, $2, 'candidate', 'sha256', $3, now(), now())
 		ON CONFLICT (fingerprint) DO UPDATE SET last_seen_at = now()`,
 		cfg.Protocol, cfg.Fingerprint, canonicalVersion)
-	if err != nil { return fmt.Errorf("pipeline: upsert config: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: upsert config: %w", err)
+	}
 	var configID string
 	if err := tx.QueryRow(ctx, `SELECT id FROM configs WHERE fingerprint = $1`, cfg.Fingerprint).Scan(&configID); err != nil {
 		return fmt.Errorf("pipeline: load config identity: %w", err)
 	}
 	encrypted, err := p.envelope.Seal(cfg.Canonical, []byte(configID))
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO config_versions
 			(config_id, version_hash, encrypted_payload, encryption_key_id, payload_format_version, first_seen_at, last_seen_at)
 		VALUES ($1, $2, $3, $4, 1, now(), now())
 		ON CONFLICT (config_id, version_hash) DO UPDATE SET last_seen_at = now()`,
 		configID, cfg.Fingerprint, encrypted, p.envelope.KeyID())
-	if err != nil { return fmt.Errorf("pipeline: upsert encrypted config version: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: upsert encrypted config version: %w", err)
+	}
 	var versionID string
 	if err := tx.QueryRow(ctx, `SELECT id FROM config_versions WHERE config_id = $1 AND version_hash = $2`, configID, cfg.Fingerprint).Scan(&versionID); err != nil {
 		return fmt.Errorf("pipeline: load config version identity: %w", err)
@@ -116,25 +148,43 @@ func (p *Processor) persistConfig(ctx context.Context, tx pgx.Tx, sourceID, snap
 			last_seen_at = now(), config_version_id = EXCLUDED.config_version_id,
 			last_snapshot_id = EXCLUDED.last_snapshot_id, sightings = source_config_links.sightings + 1`,
 		sourceID, configID, versionID, snapshotID)
-	if err != nil { return fmt.Errorf("pipeline: link source config: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: link source config: %w", err)
+	}
 	return nil
 }
 
-func (p *Processor) recordFailure(ctx context.Context, sourceID, status, code string, elapsed time.Duration) {
-	_, _ = p.db.Exec(ctx, `
+func (p *Processor) recordFailure(ctx context.Context, sourceID, status, code string, elapsed time.Duration) error {
+	_, err := p.db.Exec(ctx, `
 		INSERT INTO source_snapshots (source_id, fetch_status, error_code, duration_ms)
 		VALUES ($1, $2, $3, $4)`, sourceID, status, code, elapsed.Milliseconds())
-	_, _ = p.db.Exec(ctx, `
+	if err != nil {
+		return fmt.Errorf("pipeline: persist failed fetch snapshot: %w", err)
+	}
+	_, err = p.db.Exec(ctx, `
 		UPDATE sources SET last_checked_at = now(), consecutive_failures = consecutive_failures + 1,
 			next_fetch_at = now() + make_interval(secs => polling_interval_seconds), updated_at = now()
 		WHERE id = $1`, sourceID)
+	if err != nil {
+		return fmt.Errorf("pipeline: update failed source lifecycle: %w", err)
+	}
+	return nil
 }
 
 func safeErrorCode(err error) string {
 	switch {
-	case errors.Is(err, context.DeadlineExceeded): return "timeout"
-	case errors.Is(err, context.Canceled): return "cancelled"
-	default: return "fetch_failed"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	default:
+		return "fetch_failed"
 	}
 }
-func nullableString(s string) any { if s == "" { return nil }; return s }
+
+func nullableString(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}

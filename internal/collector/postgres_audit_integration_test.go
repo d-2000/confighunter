@@ -48,8 +48,8 @@ func TestPostgresAuditLoggerPersistsRedactedEvent(t *testing.T) {
 	sourceID := fmt.Sprintf("audit-integration-%d", time.Now().UnixNano())
 	logger := NewPostgresAuditLogger(db)
 	if err := logger.Record(ctx, AuditEvent{
-		SourceID: sourceID, Type: "security_rejected",
-		Host: "feed.example.org", ErrorCode: "unsafe_redirect",
+		SourceID: sourceID, Type: "ops_smoke",
+		Host: "ops-smoke.invalid", ErrorCode: "sentinel_job_processed",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestPostgresAuditLoggerPersistsRedactedEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if eventType != "security_rejected" || host != "feed.example.org" || code != "unsafe_redirect" || occurredAt.IsZero() {
+	if eventType != "ops_smoke" || host != "ops-smoke.invalid" || code != "sentinel_job_processed" || occurredAt.IsZero() {
 		t.Fatalf("unexpected persisted audit event: %q %q %q %v", eventType, host, code, occurredAt)
 	}
 }

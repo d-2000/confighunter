@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -191,9 +190,6 @@ func validateURL(raw string) (*url.URL, error) {
 	if port != "" && port != "443" {
 		return nil, fmt.Errorf("%w: only port 443 is allowed", ErrUnsafeURL)
 	}
-	if _, err := strconv.Atoi(portOr443(port)); err != nil {
-		return nil, fmt.Errorf("%w: invalid port", ErrUnsafeURL)
-	}
 	if port != "" {
 		u.Host = net.JoinHostPort(host, port)
 	} else if strings.Contains(host, ":") {
@@ -205,12 +201,6 @@ func validateURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func portOr443(port string) string {
-	if port == "" {
-		return "443"
-	}
-	return port
-}
 
 // NewSafeHTTPClient returns an HTTPS-only client. Proxy environment variables
 // are intentionally ignored because they would move the socket boundary away
@@ -251,11 +241,21 @@ type FetchResult struct {
 	Body        []byte
 }
 
+// Fetcher owns a guarded client so callers cannot accidentally pass an
+// unguarded http.Client to the source-fetching path.
+type Fetcher struct {
+	client *http.Client
+}
+
+func NewFetcher(resolver Resolver, dialer ContextDialer) *Fetcher {
+	return &Fetcher{client: NewSafeHTTPClient(resolver, dialer)}
+}
+
 // Fetch performs a bounded GET. It accepts no source-controlled headers,
 // cookies, proxy settings, or non-HTTPS destinations.
-func Fetch(ctx context.Context, client *http.Client, rawURL string, maxBytes int64) (FetchResult, error) {
-	if client == nil {
-		return FetchResult{}, errors.New("collector: nil HTTP client")
+func (f *Fetcher) Fetch(ctx context.Context, rawURL string, maxBytes int64) (FetchResult, error) {
+	if f == nil || f.client == nil {
+		return FetchResult{}, errors.New("collector: nil fetcher")
 	}
 	u, err := validateURL(rawURL)
 	if err != nil {
@@ -273,7 +273,7 @@ func Fetch(ctx context.Context, client *http.Client, rawURL string, maxBytes int
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("User-Agent", "ConfigHunter/1.0 (+https://github.com/d-2000/confighunter)")
-	resp, err := client.Do(req)
+	resp, err := f.client.Do(req)
 	if err != nil {
 		return FetchResult{}, fmt.Errorf("collector: fetch source: %w", err)
 	}
@@ -281,16 +281,20 @@ func Fetch(ctx context.Context, client *http.Client, rawURL string, maxBytes int
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return FetchResult{StatusCode: resp.StatusCode}, fmt.Errorf("%w: %d", ErrUnexpectedHTTP, resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	body, err := readLimitedBody(resp.Body, maxBytes)
 	if err != nil {
-		return FetchResult{}, fmt.Errorf("collector: read response: %w", err)
+		return FetchResult{}, err
 	}
-	if int64(len(body)) > maxBytes {
-		return FetchResult{}, ErrResponseTooBig
+	return FetchResult{StatusCode: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: body}, nil
+}
+
+func readLimitedBody(body io.Reader, maxBytes int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, maxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("collector: read response: %w", err)
 	}
-	return FetchResult{
-		StatusCode:  resp.StatusCode,
-		ContentType: resp.Header.Get("Content-Type"),
-		Body:        body,
-	}, nil
+	if int64(len(data)) > maxBytes {
+		return nil, ErrResponseTooBig
+	}
+	return data, nil
 }

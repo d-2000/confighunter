@@ -96,7 +96,9 @@ type AuditLogger interface {
 	Record(context.Context, AuditEvent) error
 }
 
-type slogAuditLogger struct { logger *slog.Logger }
+type slogAuditLogger struct {
+	logger *slog.Logger
+}
 
 func (l slogAuditLogger) Record(ctx context.Context, event AuditEvent) error {
 	logger := l.logger

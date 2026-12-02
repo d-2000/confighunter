@@ -295,14 +295,18 @@ func (f *Fetcher) Fetch(ctx context.Context, sourceID, rawURL string, maxBytes i
 		} else if errors.Is(err, ErrSourceConcurrency) {
 			eventType, code = "concurrency_limited", "concurrency_limited"
 		}
-		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: eventType, Host: host, ErrorCode: code})
+		if auditErr := audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: eventType, Host: host, ErrorCode: code}); auditErr != nil {
+			return FetchResult{}, errors.Join(err, auditErr)
+		}
 		return FetchResult{}, err
 	}
 	defer release()
 
 	u, err := validateURL(rawURL)
 	if err != nil {
-		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "security_rejected", Host: host, ErrorCode: "unsafe_url"})
+		if auditErr := audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "security_rejected", Host: host, ErrorCode: "unsafe_url"}); auditErr != nil {
+			return FetchResult{}, errors.Join(err, auditErr)
+		}
 		return FetchResult{}, err
 	}
 	if maxBytes <= 0 {
@@ -319,18 +323,27 @@ func (f *Fetcher) Fetch(ctx context.Context, sourceID, rawURL string, maxBytes i
 	req.Header.Set("User-Agent", "ConfigHunter/1.0 (+https://github.com/d-2000/confighunter)")
 	resp, err := f.client.Do(req)
 	if err != nil {
-		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "fetch_failed", Host: host, ErrorCode: "transport_error"})
-		return FetchResult{}, fmt.Errorf("collector: fetch source: %w", err)
+		fetchErr := fmt.Errorf("collector: fetch source: %w", err)
+		if auditErr := audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "fetch_failed", Host: host, ErrorCode: "transport_error"}); auditErr != nil {
+			return FetchResult{}, errors.Join(fetchErr, auditErr)
+		}
+		return FetchResult{}, fetchErr
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "fetch_failed", Host: host, ErrorCode: "http_status"})
-		return FetchResult{StatusCode: resp.StatusCode}, fmt.Errorf("%w: %d", ErrUnexpectedHTTP, resp.StatusCode)
+		fetchErr := fmt.Errorf("%w: %d", ErrUnexpectedHTTP, resp.StatusCode)
+		if auditErr := audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "fetch_failed", Host: host, ErrorCode: "http_status"}); auditErr != nil {
+			return FetchResult{StatusCode: resp.StatusCode}, errors.Join(fetchErr, auditErr)
+		}
+		return FetchResult{StatusCode: resp.StatusCode}, fetchErr
 	}
 	contentType := resp.Header.Get("Content-Type")
 	if !allowedContentType(contentType) {
-		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "security_rejected", Host: host, ErrorCode: "content_type"})
-		return FetchResult{StatusCode: resp.StatusCode}, fmt.Errorf("%w: %q", ErrUnsupportedContentType, contentType)
+		fetchErr := fmt.Errorf("%w: %q", ErrUnsupportedContentType, contentType)
+		if auditErr := audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "security_rejected", Host: host, ErrorCode: "content_type"}); auditErr != nil {
+			return FetchResult{StatusCode: resp.StatusCode}, errors.Join(fetchErr, auditErr)
+		}
+		return FetchResult{StatusCode: resp.StatusCode}, fetchErr
 	}
 	encoding := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
 	body, err := readBoundedDecodedBody(resp.Body, encoding, maxBytes)
@@ -339,7 +352,9 @@ func (f *Fetcher) Fetch(ctx context.Context, sourceID, rawURL string, maxBytes i
 		if errors.Is(err, ErrResponseTooBig) || errors.Is(err, ErrDecompressionLimit) || errors.Is(err, ErrUnsupportedContentEncoding) {
 			code = "body_limit_or_encoding"
 		}
-		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "security_rejected", Host: host, ErrorCode: code})
+		if auditErr := audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "security_rejected", Host: host, ErrorCode: code}); auditErr != nil {
+			return FetchResult{}, errors.Join(err, auditErr)
+		}
 		return FetchResult{}, err
 	}
 	if err := audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "fetch_succeeded", Host: host}); err != nil {

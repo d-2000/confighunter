@@ -39,9 +39,7 @@ func TestLoadRejectsDuplicateVersions(t *testing.T) {
 }
 
 func TestLoadRejectsMalformedFilename(t *testing.T) {
-	files := fstest.MapFS{
-		"initial.sql": &fstest.MapFile{Data: []byte("SELECT 1;")},
-	}
+	files := fstest.MapFS{"initial.sql": &fstest.MapFile{Data: []byte("SELECT 1;")}}
 	if _, err := (Runner{Files: files}).load("."); err == nil {
 		t.Fatal("expected invalid filename error")
 	}
@@ -52,7 +50,11 @@ func TestEmbeddedMigrationSet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load embedded migrations: %v", err)
 	}
-	if len(got) != 2 || got[0].version != 1 || got[1].version != 2 {
-		t.Fatalf("unexpected embedded migration versions: %+v", got)
+	if len(got) != 3 || got[0].version != 1 || got[1].version != 2 || got[2].version != 3 {
+		versions := make([]int64, len(got))
+		for i := range got {
+			versions[i] = got[i].version
+		}
+		t.Fatalf("unexpected embedded migration versions: %v", versions)
 	}
 }

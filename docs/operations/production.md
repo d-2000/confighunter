@@ -66,7 +66,7 @@ For a manual maintenance window, from the deployment checkout:
 ```sh
 docker compose build server worker migrate rotate-keys
 docker compose up -d postgres
-./ops/backup-and-migrate.sh
+bash ./ops/backup-and-migrate.sh
 docker compose up -d server worker
 docker compose exec -T postgres psql -U confighunter -d confighunter -c \
   "SELECT version, checksum, applied_at FROM schema_migrations ORDER BY version;"
@@ -81,7 +81,7 @@ Choose an existing `active` source whose registered HTTPS URL is suitable for a 
 With the worker running:
 
 ```sh
-SOURCE_ID="<registered-active-source-uuid>" ./ops/smoke-test.sh
+SOURCE_ID="<registered-active-source-uuid>" bash ./ops/smoke-test.sh
 ```
 
 The script refuses non-active or unknown sources, creates one one-attempt `collect_source` job, waits up to 120 seconds, and verifies a terminal job status, attempt/job-event history, and at least one durable audit event. It reports counts and job status, not the source URL or credentials. A source/network rejection fails the smoke test and should be investigated rather than bypassing fetch policy.

@@ -3,6 +3,19 @@ set -Eeuo pipefail
 
 # Creates/updates the restricted runtime role. APP_DB_PASSWORD is consumed
 # inside the database container and is never echoed or passed on the host CLI.
+
+ready=0
+for _ in {1..30}; do
+  if docker compose exec -T postgres pg_isready -U confighunter -d confighunter >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ "$ready" != "1" ]]; then
+  echo "PostgreSQL did not become ready; refusing to create the runtime role" >&2
+  exit 1
+fi
 docker compose exec -T postgres sh -ec 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v app_password="$APP_DB_PASSWORD"' <<'SQL'
 SELECT format(
   CASE

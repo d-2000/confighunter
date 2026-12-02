@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+*.log
+*.out
+*.test
+coverage.*
+/bin/
+/dist/
+/tmp/
+/data/
+/secrets/
+/vendor/
+.idea/
+.vscode/
+.DS_Store

@@ -58,4 +58,4 @@ jobs:
             -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$known_hosts_file" \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "set -Eeuo pipefail; cd '$DEPLOY_PATH'; git fetch origin main; git checkout --force main; git reset --hard origin/main; docker compose build server worker migrate rotate-keys; ./ops/backup-and-migrate.sh; docker compose up -d server worker; docker compose ps"
+            "set -Eeuo pipefail; cd '$DEPLOY_PATH'; git fetch origin main; git checkout --force main; git reset --hard origin/main; docker compose up -d postgres; docker compose build server worker migrate rotate-keys; bash ./ops/backup-and-migrate.sh; docker compose up -d server worker; docker compose ps"

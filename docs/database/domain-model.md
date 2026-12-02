@@ -13,7 +13,7 @@ A **Source** is a public or manually registered location from which candidate ma
 - Fetch health: last checked/success times, consecutive failures, ETag and Last-Modified.
 - Discovery provenance: adapter or manual origin.
 
-Source quality is derived from observations and stored in `source_scores`; it is not an editable Source identity field. Retirement preserves history. A blocked source is excluded from automatic collection.
+Source quality is derived from observations and stored in `source_scores`; it is not an editable Source identity field. The original `trust_score` column is retained only for migration compatibility and must not be read or written by new code. Retirement preserves history. A blocked source is excluded from automatic collection.
 
 ## Source Snapshot
 
@@ -39,7 +39,7 @@ A changed effective payload creates a new version row. Existing versions are not
 
 A **Job** is a durable, bounded unit of work. `job_type` selects a registered handler; `payload` contains schema-validated identifiers/options, never arbitrary commands or plaintext connection data.
 
-Allowed states: queued, running, succeeded, failed, cancelled. Retryable failures are attempt outcomes, not a terminal job state: the scheduler returns the job to queued with a future `available_at` until `max_attempts` is exhausted.
+Allowed states: queued, running, succeeded, failed, cancelled. `payload_version` versions each job type's JSON contract independently of the schema migration version. Retryable failures are attempt outcomes, not a terminal job state: the scheduler returns the job to queued with a future `available_at` until `max_attempts` is exhausted.
 
 Queue contract:
 - Claim in a short transaction using `FOR UPDATE SKIP LOCKED`, ordered by queue, bounded priority, availability, and creation time.

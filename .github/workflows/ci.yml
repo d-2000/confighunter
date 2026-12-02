@@ -46,6 +46,7 @@ jobs:
           go mod verify
       - name: Format check
         run: |
+          gofmt -d ./cmd ./internal ./migrations
           unformatted="$(gofmt -l ./cmd ./internal ./migrations)"
           if [ -n "$unformatted" ]; then
             printf "Files need gofmt:\\n%s\\n" "$unformatted"

@@ -12,7 +12,7 @@ Requirements on the central VPS:
 - A reverse proxy with HTTPS termination in front of the server. Compose binds the application to loopback only; do not expose port 8080 directly to the Internet.
 - A durable backup destination with enough free space for a PostgreSQL custom-format dump.
 
-Create `.env` from `.env.example`, set a long random PostgreSQL password, and ensure the URL-encoded password in `DATABASE_URL` matches it. Keep `.env` outside version control and set mode `0600`.
+Create `.env` from `.env.example`. Generate separate URL-safe passwords with `openssl rand -hex 32`: `POSTGRES_PASSWORD` for the PostgreSQL admin/migration role and `APP_DB_PASSWORD` for the runtime role. Set `DATABASE_ADMIN_URL` to the `confighunter` admin account and `DATABASE_URL` to `confighunter_app`; both must use their matching passwords. Keep `.env` outside version control and set mode `0600`.
 
 ## 2. Provision the encryption keyring
 
@@ -50,11 +50,11 @@ Create a GitHub Environment named `production` and configure required reviewers 
 - `DEPLOY_SSH_PRIVATE_KEY`: deployment private key.
 - `DEPLOY_KNOWN_HOSTS`: pre-verified SSH host-key line(s); do not generate trust dynamically during deployment.
 
-The server-side Git checkout must independently have read-only access to this private repository. The workflow only runs from `main`, uses strict SSH host-key checking, serializes production rollouts, builds the application image, starts PostgreSQL, creates and verifies a database backup, applies migrations, and then updates the server and worker. Dispatch it manually from GitHub Actions only after the VPS and Environment gate are ready, and tick the required `confirm_production` checkbox after verifying the target and backup.
+The server-side Git checkout must independently have read-only access to this private repository. The workflow only runs from `main`, uses strict SSH host-key checking, serializes production rollouts, builds the application image, starts PostgreSQL, bootstraps the restricted `confighunter_app` role, creates and verifies a database backup, applies migrations with the admin URL, and then updates the server and worker. Dispatch it manually from GitHub Actions only after the VPS and Environment gate are ready, and tick the required `confirm_production` checkbox after verifying the target and backup.
 
 ## 4. Backup and apply migrations
 
-The migration runner uses a PostgreSQL advisory lock, applies each migration transactionally, stores checksums, rejects checksum drift, and is safe to rerun. The production workflow calls `ops/backup-and-migrate.sh`, which:
+The server and worker use the non-superuser `confighunter_app` role, which has runtime DML and sequence privileges but no DDL or role-management rights. The `confighunter` admin role is reserved for migrations, backups and role bootstrap. `ops/bootstrap-app-role.sh` creates or updates the restricted role and grants default privileges for future migration-created tables. The migration runner uses a PostgreSQL advisory lock, applies each migration transactionally, stores checksums, rejects checksum drift, and is safe to rerun. The production workflow calls `ops/backup-and-migrate.sh`, which:
 1. Checks PostgreSQL health.
 2. Writes a custom-format `pg_dump` backup with restrictive permissions.
 3. Verifies the archive with `pg_restore --list`.
@@ -66,6 +66,7 @@ For a manual maintenance window, from the deployment checkout:
 ```sh
 docker compose build server worker migrate rotate-keys
 docker compose up -d postgres
+bash ./ops/bootstrap-app-role.sh
 bash ./ops/backup-and-migrate.sh
 docker compose up -d server worker
 docker compose exec -T postgres psql -U confighunter -d confighunter -c \

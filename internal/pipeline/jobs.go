@@ -50,7 +50,7 @@ func (q *Queue) Claim(ctx context.Context) (*Job, error) {
 			SELECT id FROM jobs
 			WHERE queue_name = 'collector' AND status = 'queued' AND available_at <= now()
 			ORDER BY priority DESC, available_at, created_at
-			FOR UPDATE SKIP LOCKED LIMIT 1
+			LIMIT 1 FOR UPDATE SKIP LOCKED
 		)
 		UPDATE jobs j SET status = 'running', attempts = attempts + 1,
 			lease_owner = $1, lease_token = gen_random_uuid(),

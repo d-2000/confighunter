@@ -200,22 +200,12 @@ func TestRedirectLimit(t *testing.T) {
 }
 
 func TestFetchResponseBodyLimit(t *testing.T) {
-	// The production Fetch path reads maxBytes+1 to distinguish an exact-limit
-	// response from an oversized body. Keep the boundary behavior explicit.
-	body := strings.NewReader("12345")
-	read, err := ioReadAllLimit(body, 4)
-	if !errors.Is(err, ErrResponseTooBig) || string(read) != "12345"[:5] {
+	read, err := readLimitedBody(strings.NewReader("12345"), 4)
+	if !errors.Is(err, ErrResponseTooBig) || read != nil {
 		t.Fatalf("read=%q err=%v", read, err)
 	}
-}
-
-func ioReadAllLimit(r *strings.Reader, max int64) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r, max+1))
-	if err != nil {
-		return b, err
+	exact, err := readLimitedBody(strings.NewReader("1234"), 4)
+	if err != nil || string(exact) != "1234" {
+		t.Fatalf("exact-limit read=%q err=%v", exact, err)
 	}
-	if int64(len(b)) > max {
-		return b, ErrResponseTooBig
-	}
-	return b, nil
 }

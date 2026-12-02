@@ -88,10 +88,10 @@ func TestSlogAuditLoggerWritesStructuredRedactedEvents(t *testing.T) {
 	var output bytes.Buffer
 	logger := slogAuditLogger{logger: slog.New(slog.NewJSONHandler(&output, nil))}
 	event := AuditEvent{
-		At: time.Unix(1, 0).UTC(),
-		SourceID: "source-123",
-		Type: "security_rejected",
-		Host: "source.example.com",
+		At:        time.Unix(1, 0).UTC(),
+		SourceID:  "source-123",
+		Type:      "security_rejected",
+		Host:      "source.example.com",
 		ErrorCode: "unsafe_url",
 	}
 	if err := logger.Record(t.Context(), event); err != nil {

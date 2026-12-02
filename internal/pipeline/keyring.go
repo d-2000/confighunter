@@ -55,7 +55,7 @@ func LoadKeyringFile(activeKeyID, path string) (*Envelope, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, errors.New("pipeline: encryption keyring file path is required")
 	}
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, fmt.Errorf("pipeline: stat encryption keyring: %w", err)
 	}

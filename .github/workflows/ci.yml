@@ -62,7 +62,7 @@ jobs:
         run: go run ./cmd/migrate
       - name: Validate operational scripts and Compose
         run: |
-          bash -n ops/*.sh
+          for script in ops/*.sh; do bash -n "$script"; done
           export APP_VERSION=ci
           export POSTGRES_PASSWORD=ci-only-password
           export DATABASE_URL=postgres://confighunter:ci-only-password@postgres:5432/confighunter?sslmode=disable

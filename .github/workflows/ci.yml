@@ -40,10 +40,12 @@ jobs:
         with:
           go-version: '1.27.4'
           cache: true
-      - name: Download and verify modules
+      - name: Resolve and lock Go modules
         run: |
-          go mod download
+          go mod tidy
           go mod verify
+      - name: Show resolved module lock (temporary CI diagnostic)
+        run: cat go.sum
       - name: Format check
         run: |
           test -z "$(gofmt -l ./cmd ./internal ./migrations)"

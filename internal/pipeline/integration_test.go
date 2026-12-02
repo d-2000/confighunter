@@ -43,15 +43,23 @@ func integrationDB(t *testing.T) *pgxpool.Pool {
 		db.Close()
 		t.Fatal(err)
 	}
+	const integrationLockID int64 = 0x4348494E54454752
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", integrationLockID); err != nil {
+		_ = conn.Close(ctx)
+		db.Close()
+		t.Fatal(err)
+	}
 	if err := (migrate.Runner{Files: migrations.Files}).Apply(ctx, conn); err != nil {
 		conn.Close(ctx)
 		db.Close()
 		t.Fatal(err)
 	}
-	if err := conn.Close(ctx); err != nil {
-		db.Close()
-		t.Fatal(err)
-	}
+	t.Cleanup(func() {
+		unlockCtx, unlockCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer unlockCancel()
+		_, _ = conn.Exec(unlockCtx, "SELECT pg_advisory_unlock($1)", integrationLockID)
+		_ = conn.Close(unlockCtx)
+	})
 	_, err = db.Exec(ctx, `TRUNCATE collector_audit_events, job_events, job_attempts, jobs, source_config_links, config_versions, configs, source_snapshots, sources CASCADE`)
 	if err != nil {
 		db.Close()
@@ -191,5 +199,52 @@ func TestQueueCompletionRejectsStaleLease(t *testing.T) {
 	err = queue.Complete(ctx, job, "", "", time.Millisecond)
 	if err == nil {
 		t.Fatal("expected stale lease rejection")
+	}
+}
+
+func TestQueueRetryTracksAttemptsAndEventuallySucceeds(t *testing.T) {
+	db := integrationDB(t)
+	ctx := context.Background()
+	var sourceID string
+	if err := db.QueryRow(ctx, `INSERT INTO sources (source_type, canonical_url) VALUES ('web', 'https://feed.example.org/retry') RETURNING id::text`).Scan(&sourceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnqueueSource(ctx, db, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	queue, err := NewQueue(db, "retry-worker", 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := queue.Claim(ctx)
+	if err != nil || first == nil {
+		t.Fatalf("first Claim() = %#v, %v", first, err)
+	}
+	if err := queue.Complete(ctx, first, "retryable", "network_error", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "UPDATE jobs SET available_at = now() WHERE id = $1", first.ID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := queue.Claim(ctx)
+	if err != nil || second == nil {
+		t.Fatalf("second Claim() = %#v, %v", second, err)
+	}
+	if second.Attempts != 2 {
+		t.Fatalf("second attempt number = %d, want 2", second.Attempts)
+	}
+	if err := queue.Complete(ctx, second, "", "", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var attempts, events int
+	if err := db.QueryRow(ctx, "SELECT status, attempts FROM jobs WHERE id = $1", second.ID).Scan(&status, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM job_attempts WHERE job_id = $1", second.ID).Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	if status != "succeeded" || attempts != 2 || events != 2 {
+		t.Fatalf("job status/attempts/history = %s/%d/%d", status, attempts, events)
 	}
 }

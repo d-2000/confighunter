@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -29,17 +28,22 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	keyID := os.Getenv("CONFIG_ENCRYPTION_KEY_ID")
-	key := os.Getenv("CONFIG_ENCRYPTION_KEY_B64")
-	if keyID == "" || key == "" {
-		return errors.New("CONFIG_ENCRYPTION_KEY_ID and CONFIG_ENCRYPTION_KEY_B64 are required; refusing to run collector without payload encryption")
+	keyID := os.Getenv("CONFIG_ENCRYPTION_ACTIVE_KEY_ID")
+	keyringPath := os.Getenv("CONFIG_ENCRYPTION_KEYS_FILE")
+	var envelope *pipeline.Envelope
+	if keyringPath != "" {
+		envelope, err = pipeline.LoadKeyringFile(keyID, keyringPath)
+	} else {
+		// Backward-compatible single-key mode for development and existing installs.
+		keyID = os.Getenv("CONFIG_ENCRYPTION_KEY_ID")
+		key := os.Getenv("CONFIG_ENCRYPTION_KEY_B64")
+		if keyID == "" || key == "" {
+			return errors.New("CONFIG_ENCRYPTION_KEYS_FILE and CONFIG_ENCRYPTION_ACTIVE_KEY_ID are required; legacy CONFIG_ENCRYPTION_KEY_ID/CONFIG_ENCRYPTION_KEY_B64 are accepted only for single-key mode")
+		}
+		envelope, err = pipeline.NewEnvelope(keyID, key)
 	}
-	if decoded, err := base64.StdEncoding.DecodeString(key); err != nil || len(decoded) != 32 {
-		return errors.New("CONFIG_ENCRYPTION_KEY_B64 must be base64 encoding of exactly 32 random bytes")
-	}
-	envelope, err := pipeline.NewEnvelope(keyID, key)
 	if err != nil {
-		return err
+		return fmt.Errorf("load encryption keyring: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

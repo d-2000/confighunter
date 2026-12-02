@@ -16,5 +16,58 @@ services:
       retries: 10
     restart: unless-stopped
 
+  server:
+    image: confighunter:${APP_VERSION:-local}
+    build: .
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_VERSION: ${APP_VERSION:-local}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      HTTP_ADDR: "0.0.0.0:8080"
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    image: confighunter:${APP_VERSION:-local}
+    build: .
+    entrypoint: ["/app/worker"]
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      CONFIG_ENCRYPTION_ACTIVE_KEY_ID: ${CONFIG_ENCRYPTION_ACTIVE_KEY_ID:?Set active key ID}
+      CONFIG_ENCRYPTION_KEYS_FILE: /run/secrets/config-encryption-keys.json
+    volumes:
+      - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  migrate:
+    image: confighunter:${APP_VERSION:-local}
+    build: .
+    entrypoint: ["/app/migrate"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+    profiles: ["ops"]
+
+  rotate-keys:
+    image: confighunter:${APP_VERSION:-local}
+    build: .
+    entrypoint: ["/app/rotate-keys"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      CONFIG_ENCRYPTION_ACTIVE_KEY_ID: ${CONFIG_ENCRYPTION_ACTIVE_KEY_ID:?Set active key ID}
+      CONFIG_ENCRYPTION_KEYS_FILE: /run/secrets/config-encryption-keys.json
+    volumes:
+      - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
+    profiles: ["ops"]
+
 volumes:
   postgres_data:

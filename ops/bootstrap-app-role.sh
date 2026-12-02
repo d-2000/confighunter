@@ -13,6 +13,7 @@ SELECT format(
   :'app_password'
 ) \gexec
 
+REVOKE confighunter FROM confighunter_app;
 GRANT CONNECT ON DATABASE confighunter TO confighunter_app;
 GRANT USAGE ON SCHEMA public TO confighunter_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO confighunter_app;

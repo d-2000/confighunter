@@ -109,7 +109,7 @@ func (q *Queue) Claim(ctx context.Context) (*Job, error) {
 	if _, err := tx.Exec(ctx, `INSERT INTO job_attempts (job_id, attempt_number, worker_id) VALUES ($1, $2, $3)`, job.ID, job.Attempts, q.workerID); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO job_events (job_id, event_type, actor, metadata) VALUES ($1, 'claimed', $2, jsonb_build_object('attempt', $3))`, job.ID, q.workerID, job.Attempts); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO job_events (job_id, event_type, actor, metadata) VALUES ($1, 'claimed', $2, jsonb_build_object('attempt', $3::int))`, job.ID, q.workerID, job.Attempts); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {

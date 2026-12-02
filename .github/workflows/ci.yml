@@ -12,6 +12,22 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: confighunter
+          POSTGRES_USER: confighunter
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U confighunter -d confighunter"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://confighunter:ci-only-password@localhost:5432/confighunter?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -25,3 +41,9 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test ./...
+      - name: Apply migration
+        run: go run ./cmd/migrate
+      - name: Verify migration is idempotent
+        run: go run ./cmd/migrate
+      - name: Build all processes
+        run: make build

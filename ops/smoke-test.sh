@@ -17,7 +17,8 @@ if [[ "$status" != "active" ]]; then
   exit 1
 fi
 
-run_id="$(date -u +%Y%m%dT%H%M%SZ)"
+run_id="$(date -u +%Y%m%dT%H%M%S)-$(date +%s%N)"
+audit_before="$(psql_db -Atqc "SELECT count(*) FROM collector_audit_events WHERE source_id = '$SOURCE_ID'")"
 job_id="$(psql_db -At -v source_id="$SOURCE_ID" -v run_id="$run_id" -c "
   INSERT INTO jobs (job_type, status, payload, queue_name, priority, max_attempts, dedupe_key)
   VALUES ('collect_source', 'queued', jsonb_build_object('source_id', :'source_id'),
@@ -50,8 +51,9 @@ $(psql_db -At -F ' ' -c "
 ")
 EOF
 
-echo "Job status: $job_status; attempts: $attempts; job events: $attempt_events; source audit events: $audit_events"
-if [[ "$job_status" != "succeeded" || "${attempts:-0}" -lt 1 || "${attempt_events:-0}" -lt 2 || "${audit_events:-0}" -lt 1 ]]; then
+audit_delta=$((${audit_events:-0} - ${audit_before:-0}))
+echo "Job status: $job_status; attempts: $attempts; job events: $attempt_events; new source audit events: $audit_delta"
+if [[ "$job_status" != "succeeded" || "${attempts:-0}" -lt 1 || "${attempt_events:-0}" -lt 2 || "$audit_delta" -lt 1 ]]; then
   echo "Controlled job/audit smoke test failed" >&2
   exit 1
 fi

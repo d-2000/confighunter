@@ -3,6 +3,8 @@ package migrate
 import (
 	"testing"
 	"testing/fstest"
+
+ "github.com/d-2000/confighunter/migrations"
 )
 
 func TestLoadOrdersMigrationsNumerically(t *testing.T) {
@@ -42,5 +44,15 @@ func TestLoadRejectsMalformedFilename(t *testing.T) {
 	}
 	if _, err := (Runner{Files: files}).load("."); err == nil {
 		t.Fatal("expected invalid filename error")
+	}
+}
+
+func TestEmbeddedMigrationSet(t *testing.T) {
+	got, err := (Runner{Files: migrations.Files}).load(".")
+	if err != nil {
+		t.Fatalf("load embedded migrations: %v", err)
+	}
+	if len(got) != 2 || got[0].version != 1 || got[1].version != 2 {
+		t.Fatalf("unexpected embedded migration versions: %+v", got)
 	}
 }

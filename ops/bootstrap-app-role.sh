@@ -15,6 +15,8 @@ SELECT format(
 
 REVOKE confighunter FROM confighunter_app;
 GRANT CONNECT ON DATABASE confighunter TO confighunter_app;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM confighunter_app;
 GRANT USAGE ON SCHEMA public TO confighunter_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO confighunter_app;
 GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO confighunter_app;

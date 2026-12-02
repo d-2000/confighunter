@@ -27,7 +27,7 @@ func (f dialerFunc) DialContext(ctx context.Context, network, address string) (n
 func TestSafeDialerPinsValidatedIP(t *testing.T) {
 	var gotAddress string
 	resolver := resolverFunc(func(_ context.Context, network, host string) ([]netip.Addr, error) {
-		if network != "ip" || host != "source.example" {
+		if network != "ip" || host != "source.example.com" {
 			t.Fatalf("unexpected lookup: network=%q host=%q", network, host)
 		}
 		return []netip.Addr{netip.MustParseAddr("1.1.1.1")}, nil
@@ -38,7 +38,7 @@ func TestSafeDialerPinsValidatedIP(t *testing.T) {
 		go peer.Close()
 		return client, nil
 	})
-	conn, err := NewSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "source.example:443")
+	conn, err := NewSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "source.example.com:443")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestSafeDialerRejectsMixedPublicAndPrivateAnswers(t *testing.T) {
 		dialCalls++
 		return nil, errors.New("must not dial")
 	})
-	_, err := NewSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "rebind.example:443")
+	_, err := NewSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "rebind.example.com:443")
 	if !errors.Is(err, ErrUnsafeDNS) {
 		t.Fatalf("error = %v, want ErrUnsafeDNS", err)
 	}
@@ -81,7 +81,7 @@ func TestSafeDialerRejectsUnsafeAAAAAlongsidePublicA(t *testing.T) {
 		dialed = true
 		return nil, errors.New("must not dial")
 	})
-	_, err := NewSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "mixed.example:443")
+	_, err := NewSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "mixed.example.com:443")
 	if !errors.Is(err, ErrUnsafeDNS) || dialed {
 		t.Fatalf("err=%v dialed=%v; want unsafe DNS and no dial", err, dialed)
 	}
@@ -126,12 +126,12 @@ func TestSafeDialerRebindingBetweenConnectionsFailsClosed(t *testing.T) {
 		return client, nil
 	})
 	d := NewSafeDialer(resolver, base)
-	conn, err := d.DialContext(context.Background(), "tcp", "rebind.example:443")
+	conn, err := d.DialContext(context.Background(), "tcp", "rebind.example.com:443")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = conn.Close()
-	_, err = d.DialContext(context.Background(), "tcp", "rebind.example:443")
+	_, err = d.DialContext(context.Background(), "tcp", "rebind.example.com:443")
 	if !errors.Is(err, ErrUnsafeDNS) {
 		t.Fatalf("second connection error = %v, want ErrUnsafeDNS", err)
 	}
@@ -147,7 +147,7 @@ func TestSafeDialerRejectsNonHTTPSPortAndNumericHosts(t *testing.T) {
 		t.Fatal("dial must not be called")
 		return nil, nil
 	}))
-	for _, address := range []string{"source.example:80", "2130706433:443", "0177.0.0.1:443"} {
+	for _, address := range []string{"source.example.com:80", "2130706433:443", "0177.0.0.1:443"} {
 		if _, err := d.DialContext(context.Background(), "tcp", address); err == nil {
 			t.Errorf("expected rejection for %s", address)
 		}
@@ -160,17 +160,17 @@ func TestValidateURLAndRedirectPolicy(t *testing.T) {
 	}), dialerFunc(func(context.Context, string, string) (net.Conn, error) {
 		return nil, errors.New("unused")
 	}))
-	previous := &http.Request{URL: &url.URL{Scheme: "https", Host: "source.example"}}
+	previous := &http.Request{URL: &url.URL{Scheme: "https", Host: "source.example.com"}}
 	cases := []struct {
 		name string
 		raw  string
 		ok   bool
 	}{
-		{"https allowed", "https://next.example/path", true},
-		{"http downgrade", "http://next.example/path", false},
+		{"https allowed", "https://next.example.com/path", true},
+		{"http downgrade", "http://next.example.com/path", false},
 		{"private literal", "https://127.0.0.1/", false},
-		{"userinfo", "https://user@next.example/", false},
-		{"bad port", "https://next.example:8443/", false},
+		{"userinfo", "https://user@next.example.com/", false},
+		{"bad port", "https://next.example.com:8443/", false},
 		{"numeric host", "https://2130706433/", false},
 		{"special-use suffix", "https://admin.internal/", false},
 	}
@@ -188,11 +188,11 @@ func TestValidateURLAndRedirectPolicy(t *testing.T) {
 
 func TestRedirectLimit(t *testing.T) {
 	client := NewSafeHTTPClient(nil, nil)
-	u, _ := url.Parse("https://next.example/")
+	u, _ := url.Parse("https://next.example.com/")
 	req := &http.Request{URL: u}
 	via := make([]*http.Request, maxRedirects+1)
 	for i := range via {
-		via[i] = &http.Request{URL: &url.URL{Scheme: "https", Host: "source.example"}}
+		via[i] = &http.Request{URL: &url.URL{Scheme: "https", Host: "source.example.com"}}
 	}
 	if err := client.CheckRedirect(req, via); err == nil {
 		t.Fatal("expected redirect limit rejection")

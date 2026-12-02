@@ -24,7 +24,6 @@ func testSafeDialer(resolver Resolver, dialer ContextDialer) *SafeDialer {
 	return &SafeDialer{resolver: resolver, dialer: dialer}
 }
 
-
 func (f dialerFunc) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	return f(ctx, network, address)
 }
@@ -65,7 +64,7 @@ func TestSafeDialerRejectsMixedPublicAndPrivateAnswers(t *testing.T) {
 		dialCalls++
 		return nil, errors.New("must not dial")
 	})
-	_, err := NewSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "rebind.example.com:443")
+	_, err := testSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "rebind.example.com:443")
 	if !errors.Is(err, ErrUnsafeDNS) {
 		t.Fatalf("error = %v, want ErrUnsafeDNS", err)
 	}
@@ -86,7 +85,7 @@ func TestSafeDialerRejectsUnsafeAAAAAlongsidePublicA(t *testing.T) {
 		dialed = true
 		return nil, errors.New("must not dial")
 	})
-	_, err := NewSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "mixed.example.com:443")
+	_, err := testSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "mixed.example.com:443")
 	if !errors.Is(err, ErrUnsafeDNS) || dialed {
 		t.Fatalf("err=%v dialed=%v; want unsafe DNS and no dial", err, dialed)
 	}
@@ -130,7 +129,7 @@ func TestSafeDialerRebindingBetweenConnectionsFailsClosed(t *testing.T) {
 		go peer.Close()
 		return client, nil
 	})
-	d := NewSafeDialer(resolver, base)
+	d := testSafeDialer(resolver, base)
 	conn, err := d.DialContext(context.Background(), "tcp", "rebind.example.com:443")
 	if err != nil {
 		t.Fatal(err)

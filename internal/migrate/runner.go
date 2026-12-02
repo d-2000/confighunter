@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"context"
+	"errors"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -64,7 +65,7 @@ func (r Runner) Apply(ctx context.Context, conn *pgx.Conn) error {
 			}
 			continue
 		}
-		if err != pgx.ErrNoRows {
+		if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("check migration %d: %w", m.version, err)
 		}
 

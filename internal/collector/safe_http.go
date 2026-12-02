@@ -1,11 +1,14 @@
 package collector
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -22,6 +25,7 @@ const (
 	maxRedirects      = 3
 	maxFetchBytes     = 8 << 20
 	defaultFetchBytes = 2 << 20
+	maxDecompressionRatio = 20
 )
 
 var (
@@ -30,6 +34,9 @@ var (
 	ErrResponseTooBig  = errors.New("collector: response exceeds size limit")
 	ErrUnexpectedHTTP  = errors.New("collector: unexpected HTTP status")
 	ErrNoUsableAddress = errors.New("collector: no usable address")
+	ErrUnsupportedContentType = errors.New("collector: unsupported content type")
+	ErrUnsupportedContentEncoding = errors.New("collector: unsupported content encoding")
+	ErrDecompressionLimit = errors.New("collector: decompression limit exceeded")
 )
 
 // Resolver must return all A and AAAA answers for network "ip".
@@ -250,21 +257,52 @@ type FetchResult struct {
 // Fetcher owns a guarded client so callers cannot accidentally pass an
 // unguarded http.Client to the source-fetching path.
 type Fetcher struct {
-	client *http.Client
+	client  *http.Client
+	limiter *SourceLimiter
+	audit   AuditLogger
 }
 
 func NewFetcher(resolver Resolver) *Fetcher {
-	return &Fetcher{client: newSafeHTTPClient(resolver, nil)}
+	return NewFetcherWithPolicy(resolver, NewSourceLimiter(2, time.Second), nil)
+}
+
+func NewFetcherWithPolicy(resolver Resolver, limiter *SourceLimiter, logger AuditLogger) *Fetcher {
+	if limiter == nil {
+		limiter = NewSourceLimiter(2, time.Second)
+	}
+	if logger == nil {
+		logger = discardAuditLogger{}
+	}
+	return &Fetcher{client: newSafeHTTPClient(resolver, nil), limiter: limiter, audit: logger}
 }
 
 // Fetch performs a bounded GET. It accepts no source-controlled headers,
 // cookies, proxy settings, or non-HTTPS destinations.
-func (f *Fetcher) Fetch(ctx context.Context, rawURL string, maxBytes int64) (FetchResult, error) {
-	if f == nil || f.client == nil {
+func (f *Fetcher) Fetch(ctx context.Context, sourceID, rawURL string, maxBytes int64) (FetchResult, error) {
+	if f == nil || f.client == nil || f.limiter == nil {
 		return FetchResult{}, errors.New("collector: nil fetcher")
 	}
+	host := eventHost(rawURL)
+	if err := audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "fetch_started", Host: host}); err != nil {
+		return FetchResult{}, err
+	}
+	release, err := f.limiter.acquire(sourceID, time.Now())
+	if err != nil {
+		eventType := "fetch_rejected"
+		code := "source_limit"
+		if errors.Is(err, ErrSourceRateLimited) {
+			eventType, code = "rate_limited", "rate_limited"
+		} else if errors.Is(err, ErrSourceConcurrency) {
+			eventType, code = "concurrency_limited", "concurrency_limited"
+		}
+		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: eventType, Host: host, ErrorCode: code})
+		return FetchResult{}, err
+	}
+	defer release()
+
 	u, err := validateURL(rawURL)
 	if err != nil {
+		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "security_rejected", Host: host, ErrorCode: "unsafe_url"})
 		return FetchResult{}, err
 	}
 	if maxBytes <= 0 {
@@ -277,30 +315,86 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, maxBytes int64) (Fet
 	if err != nil {
 		return FetchResult{}, fmt.Errorf("collector: create request: %w", err)
 	}
-	req.Header.Set("Accept-Encoding", "identity")
+	req.Header.Set("Accept-Encoding", "gzip, identity;q=0.1")
 	req.Header.Set("User-Agent", "ConfigHunter/1.0 (+https://github.com/d-2000/confighunter)")
 	resp, err := f.client.Do(req)
 	if err != nil {
+		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "fetch_failed", Host: host, ErrorCode: "transport_error"})
 		return FetchResult{}, fmt.Errorf("collector: fetch source: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "fetch_failed", Host: host, ErrorCode: "http_status"})
 		return FetchResult{StatusCode: resp.StatusCode}, fmt.Errorf("%w: %d", ErrUnexpectedHTTP, resp.StatusCode)
 	}
-	body, err := readLimitedBody(resp.Body, maxBytes)
+	contentType := resp.Header.Get("Content-Type")
+	if !allowedContentType(contentType) {
+		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "security_rejected", Host: host, ErrorCode: "content_type"})
+		return FetchResult{StatusCode: resp.StatusCode}, fmt.Errorf("%w: %q", ErrUnsupportedContentType, contentType)
+	}
+	encoding := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
+	body, err := readBoundedDecodedBody(resp.Body, encoding, maxBytes)
 	if err != nil {
+		code := "body_read_error"
+		if errors.Is(err, ErrResponseTooBig) || errors.Is(err, ErrDecompressionLimit) || errors.Is(err, ErrUnsupportedContentEncoding) {
+			code = "body_limit_or_encoding"
+		}
+		_ = audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "security_rejected", Host: host, ErrorCode: code})
 		return FetchResult{}, err
 	}
-	return FetchResult{StatusCode: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), ContentEncoding: resp.Header.Get("Content-Encoding"), Body: body}, nil
+	if err := audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "fetch_succeeded", Host: host}); err != nil {
+		return FetchResult{}, err
+	}
+	return FetchResult{StatusCode: resp.StatusCode, ContentType: contentType, ContentEncoding: encoding, Body: body}, nil
 }
 
-func readLimitedBody(body io.Reader, maxBytes int64) ([]byte, error) {
-	data, err := io.ReadAll(io.LimitReader(body, maxBytes+1))
+func allowedContentType(value string) bool {
+	mediaType, _, err := mime.ParseMediaType(value)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(mediaType) {
+	case "text/plain", "text/html", "text/csv", "text/yaml", "application/yaml",
+		"application/x-yaml", "application/json", "application/vnd.github+json":
+		return true
+	default:
+		return false
+	}
+}
+
+func readBoundedDecodedBody(body io.Reader, encoding string, maxBytes int64) ([]byte, error) {
+	if maxBytes <= 0 || maxBytes > maxFetchBytes {
+		maxBytes = defaultFetchBytes
+	}
+	wire, err := io.ReadAll(io.LimitReader(body, maxBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("collector: read response: %w", err)
 	}
-	if int64(len(data)) > maxBytes {
+	if int64(len(wire)) > maxBytes {
 		return nil, ErrResponseTooBig
 	}
-	return data, nil
+	switch encoding {
+	case "", "identity":
+		return wire, nil
+	case "gzip":
+		reader, err := gzip.NewReader(bytes.NewReader(wire))
+		if err != nil {
+			return nil, fmt.Errorf("collector: invalid gzip body: %w", err)
+		}
+		defer reader.Close()
+		decoded, err := io.ReadAll(io.LimitReader(reader, maxBytes+1))
+		if err != nil {
+			return nil, fmt.Errorf("collector: decompress gzip body: %w", err)
+		}
+		if int64(len(decoded)) > maxBytes || int64(len(decoded)) > int64(len(wire))*maxDecompressionRatio {
+			return nil, ErrDecompressionLimit
+		}
+		return decoded, nil
+	default:
+		return nil, fmt.Errorf("%w: %s", ErrUnsupportedContentEncoding, encoding)
+	}
+}
+
+func readLimitedBody(body io.Reader, maxBytes int64) ([]byte, error) {
+	return readBoundedDecodedBody(body, "identity", maxBytes)
 }

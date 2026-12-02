@@ -48,13 +48,13 @@ func testCertificate(t *testing.T, names ...string) (tls.Certificate, *x509.Cert
 		t.Fatal(err)
 	}
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(42),
-		Subject: pkix.Name{CommonName: names[0]},
-		NotBefore: time.Now().Add(-time.Hour),
-		NotAfter: time.Now().Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames: names,
+		SerialNumber:          big.NewInt(42),
+		Subject:               pkix.Name{CommonName: names[0]},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:              names,
 		BasicConstraintsValid: true,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
@@ -132,9 +132,9 @@ func TestFetcherIntegrationTLSHostSNIAndRedirect(t *testing.T) {
 	transport.TLSClientConfig.RootCAs = roots
 	logger := &recordingAudit{}
 	fetcher := &Fetcher{
-		client: client,
+		client:  client,
 		limiter: NewSourceLimiter(2, 0),
-		audit: logger,
+		audit:   logger,
 	}
 
 	result, err := fetcher.Fetch(context.Background(), "source-123", "https://"+sourceHost+"/start", 1024)
@@ -188,8 +188,8 @@ func TestFetcherRejectsUnsupportedContentType(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
-			Header: http.Header{"Content-Type": []string{"application/octet-stream"}},
-			Body: io.NopCloser(strings.NewReader("binary")),
+			Header:     http.Header{"Content-Type": []string{"application/octet-stream"}},
+			Body:       io.NopCloser(strings.NewReader("binary")),
 		}, nil
 	})}
 	fetcher := &Fetcher{client: client, limiter: NewSourceLimiter(1, 0), audit: discardAuditLogger{}}

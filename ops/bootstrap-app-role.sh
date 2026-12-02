@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Creates/updates the restricted runtime role. The Postgres admin password is
-# consumed only inside the database container; APP_DB_PASSWORD is never echoed.
+# Creates/updates the restricted runtime role. APP_DB_PASSWORD is consumed
+# inside the database container and is never echoed or passed on the host CLI.
 docker compose exec -T postgres sh -ec 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v app_password="$APP_DB_PASSWORD"' <<'SQL'
 SELECT format(
   CASE

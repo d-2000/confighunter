@@ -18,13 +18,19 @@ import (
 
 func main() {
 	cfg, err := config.Load()
-	if err != nil { slog.Error("load config", "error", err); os.Exit(1) }
+	if err != nil {
+		slog.Error("load config", "error", err)
+		os.Exit(1)
+	}
 	log := logging.New(cfg.LogLevel)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	db, err := storage.Open(ctx, cfg.DatabaseURL, cfg.DatabaseMaxConns, cfg.DatabaseMinConns, cfg.DatabaseConnectTTL)
-	if err != nil { log.Error("database unavailable", "error", err); os.Exit(1) }
+	if err != nil {
+		log.Error("database unavailable", "error", err)
+		os.Exit(1)
+	}
 	defer db.Close()
 
 	mux := http.NewServeMux()
@@ -39,13 +45,19 @@ func main() {
 		log.Info("http server starting", "addr", cfg.HTTPAddr, "version", cfg.AppVersion)
 		errCh <- server.ListenAndServe()
 	}()
+
 	select {
 	case err := <-errCh:
-		if err != nil && !errors.Is(err, http.ErrServerClosed) { log.Error("http server failed", "error", err); os.Exit(1) }
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("http server failed", "error", err)
+			os.Exit(1)
+		}
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil { log.Error("graceful shutdown failed", "error", err) }
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			log.Error("graceful shutdown failed", "error", err)
+		}
 		log.Info("http server stopped")
 	}
 }

@@ -52,7 +52,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		if err != nil {
 			code = "job_processing_failed"
 			outcome = "retryable"
-			w.logger.Error("collector job failed", "job_id", job.ID, "error", err)
+			w.logger.Error("collector job failed", "job_id", job.ID, "error_code", code)
 		}
 		if completeErr := w.queue.Complete(ctx, job, outcome, code, time.Since(started)); completeErr != nil {
 			return fmt.Errorf("pipeline: complete job %s: %w", job.ID, completeErr)

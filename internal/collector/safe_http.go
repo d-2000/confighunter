@@ -271,7 +271,7 @@ func NewFetcherWithPolicy(resolver Resolver, limiter *SourceLimiter, logger Audi
 		limiter = NewSourceLimiter(2, time.Second)
 	}
 	if logger == nil {
-		logger = discardAuditLogger{}
+		logger = defaultAuditLogger{}
 	}
 	return &Fetcher{client: newSafeHTTPClient(resolver, nil), limiter: limiter, audit: logger}
 }

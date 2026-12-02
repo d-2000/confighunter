@@ -1,5 +1,3 @@
-BEGIN;
-
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version BIGINT PRIMARY KEY,
     applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -138,4 +136,3 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 
 INSERT INTO schema_migrations (version) VALUES (1) ON CONFLICT DO NOTHING;
-COMMIT;

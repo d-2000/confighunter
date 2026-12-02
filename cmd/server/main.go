@@ -1,0 +1,59 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/d-2000/confighunter/internal/api"
+	"github.com/d-2000/confighunter/internal/config"
+	"github.com/d-2000/confighunter/internal/logging"
+	"github.com/d-2000/confighunter/internal/storage"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil { slog.Error("load config", "error", err); os.Exit(1) }
+	log := logging.New(cfg.LogLevel)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := storage.Open(ctx, cfg.DatabaseURL, cfg.DatabaseMaxConns, cfg.DatabaseMinConns, cfg.DatabaseConnectTTL)
+	if err != nil { log.Error("database unavailable", "error", err); os.Exit(1) }
+	defer db.Close()
+
+	mux := http.NewServeMux()
+	(api.HealthHandler{DB: db, Version: cfg.AppVersion}).Register(mux)
+	server := &http.Server{
+		Addr: cfg.HTTPAddr, Handler: requestLog(log, mux),
+		ReadTimeout: cfg.HTTPReadTimeout, WriteTimeout: cfg.HTTPWriteTimeout,
+		IdleTimeout: cfg.HTTPIdleTimeout,
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("http server starting", "addr", cfg.HTTPAddr, "version", cfg.AppVersion)
+		errCh <- server.ListenAndServe()
+	}()
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) { log.Error("http server failed", "error", err); os.Exit(1) }
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil { log.Error("graceful shutdown failed", "error", err) }
+		log.Info("http server stopped")
+	}
+}
+
+func requestLog(log *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		next.ServeHTTP(w, r)
+		log.Info("http request", "method", r.Method, "path", r.URL.Path, "duration", time.Since(start).String())
+	})
+}

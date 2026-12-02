@@ -212,18 +212,18 @@ func newSafeHTTPClient(resolver Resolver, dialer ContextDialer) *http.Client {
 		safeDialer.dialer = &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
 	}
 	transport := &http.Transport{
-		Proxy:                 nil,
-		DialContext:           safeDialer.DialContext,
-		ForceAttemptHTTP2:     true,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
-		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: 10 * time.Second,
-		IdleConnTimeout:       30 * time.Second,
-		MaxIdleConns:          16,
-		MaxIdleConnsPerHost:   2,
-		MaxConnsPerHost:       4,
+		Proxy:                  nil,
+		DialContext:            safeDialer.DialContext,
+		ForceAttemptHTTP2:      true,
+		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSHandshakeTimeout:    5 * time.Second,
+		ResponseHeaderTimeout:  10 * time.Second,
+		IdleConnTimeout:        30 * time.Second,
+		MaxIdleConns:           16,
+		MaxIdleConnsPerHost:    2,
+		MaxConnsPerHost:        4,
 		MaxResponseHeaderBytes: 64 << 10,
-		DisableCompression:    true,
+		DisableCompression:     true,
 	}
 	client := &http.Client{Transport: transport, Timeout: clientTimeout}
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {

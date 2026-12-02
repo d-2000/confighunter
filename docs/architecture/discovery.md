@@ -15,14 +15,30 @@ Initial provider order:
 
 Providers return Candidate values only. They do not receive database handles, credentials, shell access, or unrestricted network clients. A coordinator validates source type, URL scheme, userinfo, port, URL length, and literal IP addresses before persistence. URL canonicalization is deterministic and used for source deduplication.
 
-Before any fetch is implemented, the collector must also enforce:
-- DNS resolution checks for every A/AAAA result (reject private, loopback, link-local, multicast, unspecified, and cloud metadata ranges);
-- redirect-by-redirect URL and resolved-address validation;
-- HTTPS-only transport, bounded connect/header/total timeouts, response size caps;
-- provider-specific host allowlists where feasible and per-host rate limits;
-- no cookies, browser sessions, arbitrary headers from source content, or execution of scripts/configuration payloads.
+### Literal IP destination policy
 
-DNS/IP checks must be repeated at connection time to mitigate DNS rebinding. A preflight validation at discovery time is not sufficient.
+The current literal-address policy is conservative and intentionally narrower than a generic globally-routable check:
+
+- IPv4 rejects this-network, private, shared/CGNAT, loopback, link-local (including common cloud metadata addresses), documentation, benchmarking, multicast, reserved, and limited-broadcast ranges.
+- IPv6 accepts only the currently allocated global-unicast block (2000::/3) and rejects local-use, link-local, multicast, documentation, transition, and special-purpose ranges.
+- IPv4-mapped IPv6 addresses are unmapped before policy evaluation. IPv6 zone identifiers are rejected.
+- Special-purpose registry blocks are denied as a whole even if a narrow exception exists inside a block. This favors safety over reachability.
+
+This policy applies only to literal IP addresses in candidate URLs. It is not a substitute for safe fetching.
+
+## Collector security requirements — mandatory before any fetch
+
+Before any fetch is implemented, the collector must also enforce:
+
+- DNS resolution checks for every A/AAAA result; reject the request if any answer is not allowed by the same destination policy.
+- Resolve and validate at connection time, then pin the approved IP in the dial operation. Do not validate DNS and subsequently let the HTTP client resolve the hostname again.
+- Revalidate every redirect URL and its DNS answers; use a small redirect limit and reject HTTPS-to-HTTP downgrade.
+- HTTPS-only transport, bounded connect/TLS/header/total timeouts, response size caps, and bounded decompression.
+- Disable environment-derived proxies unless an explicitly reviewed proxy configuration is supplied.
+- Provider-specific host allowlists where feasible and per-host rate limits.
+- No cookies, browser sessions, arbitrary headers from source content, or execution of scripts/configuration payloads.
+
+DNS/IP checks must be repeated at connection time to mitigate DNS rebinding. A preflight validation at discovery time is not sufficient. Unit tests for the IP policy do not prove the collector is safe; mocked resolver/dialer/redirect integration tests are required.
 
 ## Persistence and scheduling
 

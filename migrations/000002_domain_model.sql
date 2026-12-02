@@ -63,7 +63,9 @@ ALTER TABLE source_config_links ADD CONSTRAINT source_config_links_version_fk
     FOREIGN KEY (config_version_id, config_id) REFERENCES config_versions(id, config_id) ON DELETE NO ACTION;
 CREATE INDEX IF NOT EXISTS source_config_links_config_idx ON source_config_links (config_id, last_seen_at DESC);
 
+DROP INDEX IF EXISTS jobs_claim_idx;
 ALTER TABLE jobs
+    ADD COLUMN IF NOT EXISTS payload_version SMALLINT NOT NULL DEFAULT 1,
     ADD COLUMN IF NOT EXISTS queue_name TEXT NOT NULL DEFAULT 'default',
     ADD COLUMN IF NOT EXISTS priority SMALLINT NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS max_attempts INTEGER NOT NULL DEFAULT 5,
@@ -81,6 +83,7 @@ ALTER TABLE jobs
     ADD CONSTRAINT jobs_attempts_nonnegative CHECK (attempts >= 0),
     ADD CONSTRAINT jobs_max_attempts_positive CHECK (max_attempts > 0),
     ADD CONSTRAINT jobs_priority_range CHECK (priority BETWEEN -100 AND 100),
+    ADD CONSTRAINT jobs_payload_version_positive CHECK (payload_version > 0),
     ADD CONSTRAINT jobs_running_lease_required CHECK (
         status <> 'running' OR
         (lease_owner IS NOT NULL AND lease_token IS NOT NULL AND lease_until IS NOT NULL)

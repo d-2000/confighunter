@@ -77,7 +77,7 @@ func (r Runner) Apply(ctx context.Context, conn *pgx.Conn) error {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("execute migration %d: %w", m.version, err)
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO schema_migrations(version, checksum) VALUES ($1, $2)", m.version, m.hash); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO schema_migrations(version, checksum) VALUES ($1, $2) ON CONFLICT (version) DO UPDATE SET checksum = EXCLUDED.checksum WHERE schema_migrations.checksum IS NULL", m.version, m.hash); err != nil {
 			_ = tx.Rollback(ctx)
 			return fmt.Errorf("record migration %d: %w", m.version, err)
 		}

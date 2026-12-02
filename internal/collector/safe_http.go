@@ -47,13 +47,11 @@ type SafeDialer struct {
 	dialer   ContextDialer
 }
 
-func NewSafeDialer(resolver Resolver, dialer ContextDialer) *SafeDialer {
+func NewSafeDialer(resolver Resolver) *SafeDialer {
 	if resolver == nil {
 		resolver = net.DefaultResolver
 	}
-	if dialer == nil {
-		dialer = &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
-	}
+	dialer := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
 	return &SafeDialer{resolver: resolver, dialer: dialer}
 }
 
@@ -83,7 +81,7 @@ func (d *SafeDialer) DialContext(ctx context.Context, network, address string) (
 	if literal, parseErr := netip.ParseAddr(host); parseErr == nil {
 		addrs = []netip.Addr{literal}
 	} else {
-		addrs, err = d.resolver.LookupNetIP(lookupCtx, "ip", host)
+		addrs, err = d.resolver.LookupNetIP(lookupCtx, "ip", host+".")
 		if err != nil {
 			return nil, fmt.Errorf("collector: resolve destination: %w", err)
 		}
@@ -204,8 +202,14 @@ func validateURL(raw string) (*url.URL, error) {
 // NewSafeHTTPClient returns an HTTPS-only client. Proxy environment variables
 // are intentionally ignored because they would move the socket boundary away
 // from the destination whose IP this package validates and pins.
-func NewSafeHTTPClient(resolver Resolver, dialer ContextDialer) *http.Client {
-	safeDialer := NewSafeDialer(resolver, dialer)
+func newSafeHTTPClient(resolver Resolver, dialer ContextDialer) *http.Client {
+	safeDialer := &SafeDialer{resolver: resolver, dialer: dialer}
+	if resolver == nil {
+		safeDialer.resolver = net.DefaultResolver
+	}
+	if dialer == nil {
+		safeDialer.dialer = &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
+	}
 	transport := &http.Transport{
 		Proxy:                 nil,
 		DialContext:           safeDialer.DialContext,
@@ -217,6 +221,7 @@ func NewSafeHTTPClient(resolver Resolver, dialer ContextDialer) *http.Client {
 		MaxIdleConns:          16,
 		MaxIdleConnsPerHost:   2,
 		MaxConnsPerHost:       4,
+		MaxResponseHeaderBytes: 64 << 10,
 		DisableCompression:    true,
 	}
 	client := &http.Client{Transport: transport, Timeout: clientTimeout}
@@ -246,8 +251,8 @@ type Fetcher struct {
 	client *http.Client
 }
 
-func NewFetcher(resolver Resolver, dialer ContextDialer) *Fetcher {
-	return &Fetcher{client: NewSafeHTTPClient(resolver, dialer)}
+func NewFetcher(resolver Resolver) *Fetcher {
+	return &Fetcher{client: newSafeHTTPClient(resolver, nil)}
 }
 
 // Fetch performs a bounded GET. It accepts no source-controlled headers,

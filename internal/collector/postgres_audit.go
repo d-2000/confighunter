@@ -34,7 +34,7 @@ func (l *PostgresAuditLogger) Record(ctx context.Context, event AuditEvent) erro
 	}
 	switch event.Type {
 	case "fetch_started", "fetch_succeeded", "fetch_failed", "fetch_rejected",
-		"security_rejected", "rate_limited", "concurrency_limited":
+		"security_rejected", "rate_limited", "concurrency_limited", "ops_smoke":
 	default:
 		return fmt.Errorf("collector: invalid audit event type")
 	}

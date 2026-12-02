@@ -57,7 +57,7 @@ func main() {
 	if err != nil { log.Fatalf("begin migration: %v", err) }
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	if _, err := tx.Exec(ctx, string(sql)); err != nil {
+	if _, err := tx.Exec(ctx, string(sql), pgx.QueryExecModeSimpleProtocol); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) { log.Fatalf("migration timed out: %v", err) }
 		log.Fatalf("apply migration %d: %v", migrationVersion, err)
 	}

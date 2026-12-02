@@ -1,27 +1,25 @@
-# Collector safe HTTP transport
+# Collector and processing pipeline
 
-## Security boundary
+## Safe transport boundary
 
-The collector's HTTP client is HTTPS-only and uses a custom connection dialer. For each new TCP connection it resolves the absolute DNS name once through an injectable resolver (using a trailing dot to avoid search-domain expansion), obtains both A and AAAA answers, rejects an empty answer set, and rejects the entire set if any address violates `internal/netpolicy`. It then dials one of the exact validated IP literals; the HTTP URL hostname is not rewritten, so Go retains the original hostname for the HTTP Host header, TLS SNI, and certificate verification.
+The production pipeline accepts only the concrete `collector.Fetcher` in its constructor. The Fetcher is HTTPS-only and uses a custom connection dialer. For each new TCP connection it resolves the absolute DNS name once through an injectable resolver (using a trailing dot to avoid search-domain expansion), obtains both A and AAAA answers, rejects an empty answer set, and rejects the entire set if any address violates `internal/netpolicy`. It then dials one of the exact validated IP literals; the HTTP URL hostname is not rewritten, so Go retains the original hostname for the HTTP Host header, TLS SNI, and certificate verification.
 
-This closes the validation/use gap that occurs when code resolves a hostname for a preflight check and then lets the HTTP transport resolve it again. A later connection performs a fresh lookup and repeats the complete policy. Existing keep-alive connections remain attached to the IP that was validated when they were opened.
+Every redirect is checked again, must remain HTTPS on port 443, and is capped at three hops. The next socket is always opened through the guarded dialer, which repeats DNS validation and pins the selected IP. Environment proxies are disabled. The transport applies TLS 1.2+, bounded dial/TLS/header/overall timeouts, bounded connection pools, a 64 KiB response-header limit, and disabled automatic compression. Content-Type is mandatory and allowlisted; only identity/gzip content encodings are accepted and compressed plus decoded bodies are bounded.
 
-## Redirects and transport
+## Per-source controls and audit
 
-- Every redirect must remain HTTPS, contain no userinfo, use port 443 (or the default), and pass hostname/literal-IP validation.
-- Redirects are capped at three. The next connection is made only through the same guarded dialer, which validates all DNS answers and pins the selected IP.
-- Environment proxies are disabled (`Transport.Proxy = nil`); otherwise the socket would connect to the proxy rather than the destination being checked.
-- TLS 1.2 or newer, bounded dial/TLS/header/overall timeouts, bounded connection pools, a 64 KiB response-header limit, and disabled automatic compression are configured.
-- `Fetch` sends only a fixed User-Agent and `Accept-Encoding: gzip, identity;q=0.1`; source-controlled headers and cookies are never forwarded.
-- Content-Type is mandatory and allowlisted. Content-Encoding accepts only identity or gzip. Compressed and decoded bytes are bounded and gzip expansion is capped.
-- DNS validation is repeated in the actual dial path; redirect URL checks alone are never treated as proof that the destination IP is safe.
+Fetcher enforces per-source in-process concurrency and request-start interval limits (default two in flight and one second between starts). This is intentionally a process-local limiter, not a distributed quota. The source registry bounds tracked source cardinality. Audit events contain only source ID, event type, hostname, timestamp and stable error code; they never contain full URLs, query strings, credentials or response bodies. The worker injects a PostgreSQL-backed audit logger and treats audit persistence failures as fetch failures.
 
-## Limits and audit behavior
+## Source-to-config lifecycle
 
-The Fetcher enforces a per-source in-process concurrency limit and minimum request-start interval. The default is two in-flight requests and one second between starts. This is not a distributed quota: multiple worker processes each have their own limiter. Source cardinality is capped to bound memory, but limiter state is process-local.
+Only a `collect_source` job with a JSON `source_id` is accepted. Its URL is read from the registered `sources.canonical_url` row; a URL supplied in a job payload is ignored because no such field is defined. The source must be pending or active. The production processor constructor requires the guarded Collector Fetcher, preventing accidental substitution with an unguarded HTTP client in production wiring.
 
-Audit events contain only source ID, event type, hostname, timestamp, and a stable error code. They never contain full URLs, query strings, credentials, or response bodies. The default logger emits structured JSON to stdout. `PostgresAuditLogger` is available for durable redacted event storage; callers must explicitly inject it into `NewFetcherWithPolicy`. Database persistence failures are returned to the caller (fail closed for the fetch operation).
+Fetched bytes remain in memory, are bounded, and are parsed as newline-delimited URI configs. The initial parser accepts VLESS, VMess (URI-form only), Trojan, Shadowsocks, Hysteria2/Hy2, TUIC, SOCKS and HTTP URI schemes with an explicit host and valid port. It canonicalizes the scheme and DNS host case, removes presentation fragments, deduplicates by SHA-256, rejects oversized lines and caps a feed at 1,000 configs. This is a conservative URI-level validator, not a protocol handshake or reachability test. Unsupported or malformed lines are ignored; a feed with no valid supported config is recorded as rejected.
 
-## Current implementation boundary
+Each config fingerprint and version hash is SHA-256 over the canonical URI bytes. The exact canonical bytes, including credentials, are encrypted with AES-256-GCM using a random nonce. The config UUID is authenticated as associated data. The worker requires an out-of-band 32-byte key supplied as base64 through `CONFIG_ENCRYPTION_KEY_B64` and a non-empty `CONFIG_ENCRYPTION_KEY_ID`; it refuses to start without them. The database stores ciphertext and key ID, never the plaintext payload. Key rotation requires retaining old keys for decryption and introducing the new key ID for new writes.
 
-This package is a safe HTTP transport, not yet a complete source-to-config pipeline. A production worker must resolve targets by registered Source ID, persist source snapshots, parse and validate bounded content, canonicalize and fingerprint configs, encrypt version payloads, and record job attempts/events. Raw response bodies must not be stored in snapshots or job payloads. The worker remains disabled until those stages and their integration tests are implemented.
+A single transaction stores the metadata-only source snapshot, upserts config identities and encrypted versions, links source/config/version/snapshot, and updates source lifecycle timestamps. No raw response body is stored. Job claiming uses `FOR UPDATE SKIP LOCKED`, unique lease tokens, bounded attempts, backoff, attempt rows and job events. Completion is fenced by worker ID, lease token and unexpired lease; stale workers cannot mark a reclaimed job complete.
+
+## Operational notes
+
+The worker requires migrations 1–3 to be applied and the encryption key environment variables configured. The in-process limiter does not coordinate across multiple worker replicas. The worker lease is two minutes; the current bounded fetch operation has a 20-second HTTP timeout, leaving margin for parse and persistence. Job retries use exponential backoff capped at five minutes. Do not deploy until the migration and PostgreSQL integration suite pass in CI and an operator has provisioned and backed up the encryption key.

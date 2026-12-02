@@ -6,21 +6,15 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
+	"github.com/d-2000/confighunter/internal/collector"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type FetchResult struct {
-	StatusCode int
-	ContentType string
-	Body []byte
-}
-
 type SourceFetcher interface {
-	Fetch(context.Context, string, string, int64) (FetchResult, error)
+	Fetch(context.Context, string, string, int64) (collector.FetchResult, error)
 }
 
 type Processor struct {
@@ -30,10 +24,16 @@ type Processor struct {
 	maxBody int64
 }
 
-func NewProcessor(db *pgxpool.Pool, fetcher SourceFetcher, envelope *Envelope, maxBody int64) (*Processor, error) {
-	if db == nil || fetcher == nil || envelope == nil { return nil, errors.New("pipeline: database, guarded fetcher, and encryption envelope are required") }
+// NewProcessor accepts only the production guarded Collector.Fetcher. Tests in
+// this package may inject a fake behind the private SourceFetcher interface.
+func NewProcessor(db *pgxpool.Pool, fetcher *collector.Fetcher, envelope *Envelope, maxBody int64) (*Processor, error) {
+	if db == nil || fetcher == nil || envelope == nil { return nil, errors.New("pipeline: database, guarded collector fetcher, and encryption envelope are required") }
+	return newProcessor(db, fetcher, envelope, maxBody), nil
+}
+
+func newProcessor(db *pgxpool.Pool, fetcher SourceFetcher, envelope *Envelope, maxBody int64) *Processor {
 	if maxBody <= 0 || maxBody > 8<<20 { maxBody = 2 << 20 }
-	return &Processor{db: db, fetcher: fetcher, envelope: envelope, maxBody: maxBody}, nil
+	return &Processor{db: db, fetcher: fetcher, envelope: envelope, maxBody: maxBody}
 }
 
 func (p *Processor) ProcessSource(ctx context.Context, sourceID string) error {
@@ -68,9 +68,7 @@ func (p *Processor) ProcessSource(ctx context.Context, sourceID string) error {
 
 	if parseErr == nil {
 		for _, cfg := range configs {
-			if err := p.persistConfig(ctx, tx, sourceID, snapshotID, cfg); err != nil {
-				return err
-			}
+			if err := p.persistConfig(ctx, tx, sourceID, snapshotID, cfg); err != nil { return err }
 		}
 	}
 	_, err = tx.Exec(ctx, `
@@ -140,4 +138,3 @@ func safeErrorCode(err error) string {
 	}
 }
 func nullableString(s string) any { if s == "" { return nil }; return s }
-var _ = http.StatusOK

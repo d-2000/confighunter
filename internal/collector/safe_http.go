@@ -241,10 +241,10 @@ func newSafeHTTPClient(resolver Resolver, dialer ContextDialer) *http.Client {
 }
 
 type FetchResult struct {
-	StatusCode     int
-	ContentType    string
+	StatusCode      int
+	ContentType     string
 	ContentEncoding string
-	Body           []byte
+	Body            []byte
 }
 
 // Fetcher owns a guarded client so callers cannot accidentally pass an

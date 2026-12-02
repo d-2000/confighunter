@@ -20,6 +20,11 @@ func (f resolverFunc) LookupNetIP(ctx context.Context, network, host string) ([]
 
 type dialerFunc func(context.Context, string, string) (net.Conn, error)
 
+func testSafeDialer(resolver Resolver, dialer ContextDialer) *SafeDialer {
+	return &SafeDialer{resolver: resolver, dialer: dialer}
+}
+
+
 func (f dialerFunc) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	return f(ctx, network, address)
 }
@@ -27,7 +32,7 @@ func (f dialerFunc) DialContext(ctx context.Context, network, address string) (n
 func TestSafeDialerPinsValidatedIP(t *testing.T) {
 	var gotAddress string
 	resolver := resolverFunc(func(_ context.Context, network, host string) ([]netip.Addr, error) {
-		if network != "ip" || host != "source.example.com" {
+		if network != "ip" || host != "source.example.com." {
 			t.Fatalf("unexpected lookup: network=%q host=%q", network, host)
 		}
 		return []netip.Addr{netip.MustParseAddr("1.1.1.1")}, nil
@@ -38,7 +43,7 @@ func TestSafeDialerPinsValidatedIP(t *testing.T) {
 		go peer.Close()
 		return client, nil
 	})
-	conn, err := NewSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "source.example.com:443")
+	conn, err := testSafeDialer(resolver, base).DialContext(context.Background(), "tcp", "source.example.com:443")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +100,7 @@ func TestSafeDialerRejectsEmptyAndFailedDNS(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := NewSafeDialer(lookup, dialerFunc(func(context.Context, string, string) (net.Conn, error) {
+			_, err := testSafeDialer(lookup, dialerFunc(func(context.Context, string, string) (net.Conn, error) {
 				t.Fatal("dial must not be called")
 				return nil, nil
 			})).DialContext(context.Background(), "tcp", "empty.example:443")
@@ -155,7 +160,7 @@ func TestSafeDialerRejectsNonHTTPSPortAndNumericHosts(t *testing.T) {
 }
 
 func TestValidateURLAndRedirectPolicy(t *testing.T) {
-	client := NewSafeHTTPClient(resolverFunc(func(context.Context, string, string) ([]netip.Addr, error) {
+	client := newSafeHTTPClient(resolverFunc(func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("1.1.1.1")}, nil
 	}), dialerFunc(func(context.Context, string, string) (net.Conn, error) {
 		return nil, errors.New("unused")
@@ -187,7 +192,7 @@ func TestValidateURLAndRedirectPolicy(t *testing.T) {
 }
 
 func TestRedirectLimit(t *testing.T) {
-	client := NewSafeHTTPClient(nil, nil)
+	client := newSafeHTTPClient(nil, nil)
 	u, _ := url.Parse("https://next.example.com/")
 	req := &http.Request{URL: u}
 	via := make([]*http.Request, maxRedirects+1)

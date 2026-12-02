@@ -60,6 +60,15 @@ jobs:
         run: go run ./cmd/migrate
       - name: Verify migrations are idempotent
         run: go run ./cmd/migrate
+      - name: Validate operational scripts and Compose
+        run: |
+          bash -n ops/*.sh
+          export APP_VERSION=ci
+          export POSTGRES_PASSWORD=ci-only-password
+          export DATABASE_URL=postgres://confighunter:ci-only-password@postgres:5432/confighunter?sslmode=disable
+          export CONFIG_ENCRYPTION_ACTIVE_KEY_ID=ci-key
+          export CONFIG_ENCRYPTION_KEYS_HOST_PATH=/tmp/ci-keyring.json
+          docker compose config --quiet
       - name: Build all processes
         run: make build
       - name: Build container image

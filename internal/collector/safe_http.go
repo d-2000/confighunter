@@ -20,11 +20,11 @@ import (
 )
 
 const (
-	dialTimeout       = 5 * time.Second
-	clientTimeout     = 20 * time.Second
-	maxRedirects      = 3
-	maxFetchBytes     = 8 << 20
-	defaultFetchBytes = 2 << 20
+	dialTimeout           = 5 * time.Second
+	clientTimeout         = 20 * time.Second
+	maxRedirects          = 3
+	maxFetchBytes         = 8 << 20
+	defaultFetchBytes     = 2 << 20
 	maxDecompressionRatio = 20
 )
 

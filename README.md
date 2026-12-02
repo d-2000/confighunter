@@ -26,7 +26,7 @@ ConfigHunter is a private, modular system for discovering public proxy-configura
 
 ## Local development
 
-Requirements: Go 1.23+, Docker Compose v2.
+Requirements: Go 1.27.4+, Docker Compose v2.
 
 1. Copy `.env.example` to `.env` and review every value.
 2. Start PostgreSQL: `docker compose up -d postgres`.

@@ -21,9 +21,9 @@ type versionRow struct {
 }
 
 func main() {
-	dryRun := flag.Bool("dry-run", false, "decrypt and validate all non-active payloads without writing changes")
+	apply := flag.Bool("apply", false, "write re-encrypted payloads; without this flag the command is read-only")
 	flag.Parse()
-	if err := run(*dryRun); err != nil {
+	if err := run(!*apply); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -111,5 +110,5 @@ func TestQueueCompletionRejectsStaleLease(t *testing.T) {
 	if err != nil || job == nil { t.Fatalf("Claim() = %#v, %v", job, err) }
 	job.LeaseToken = "00000000-0000-0000-0000-000000000001"
 	err = queue.Complete(ctx, job, "", "", time.Millisecond)
-	if err == nil || !errors.Is(err, err) { t.Fatal("expected stale lease rejection") }
+	if err == nil { t.Fatal("expected stale lease rejection") }
 }

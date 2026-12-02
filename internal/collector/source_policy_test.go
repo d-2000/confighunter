@@ -10,16 +10,22 @@ func TestSourceLimiterEnforcesConcurrency(t *testing.T) {
 	limiter := NewSourceLimiter(2, 0)
 	now := time.Now()
 	release1, err := limiter.acquire("source-a", now)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer release1()
 	release2, err := limiter.acquire("source-a", now)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer release2()
 	if _, err := limiter.acquire("source-a", now); !errors.Is(err, ErrSourceConcurrency) {
 		t.Fatalf("error = %v; want concurrency limit", err)
 	}
-	if _, err := limiter.acquire("source-b", now); err != nil {
+	if release, err := limiter.acquire("source-b", now); err != nil {
 		t.Fatalf("limits must be isolated by source: %v", err)
+	} else {
+		release()
 	}
 }
 
@@ -27,13 +33,17 @@ func TestSourceLimiterEnforcesMinimumInterval(t *testing.T) {
 	limiter := NewSourceLimiter(3, time.Second)
 	now := time.Now()
 	release, err := limiter.acquire("source-a", now)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	release()
 	if _, err := limiter.acquire("source-a", now.Add(500*time.Millisecond)); !errors.Is(err, ErrSourceRateLimited) {
 		t.Fatalf("error = %v; want rate limit", err)
 	}
 	release, err = limiter.acquire("source-a", now.Add(time.Second))
-	if err != nil { t.Fatalf("request at interval boundary rejected: %v", err) }
+	if err != nil {
+		t.Fatalf("request at interval boundary rejected: %v", err)
+	}
 	release()
 }
 
@@ -51,13 +61,17 @@ func TestAllowedContentTypePolicy(t *testing.T) {
 		"text/plain; charset=utf-8", "text/html", "application/json",
 		"application/vnd.github+json", "application/yaml", "text/csv",
 	} {
-		if !allowedContentType(value) { t.Errorf("expected allowed content type %q", value) }
+		if !allowedContentType(value) {
+			t.Errorf("expected allowed content type %q", value)
+		}
 	}
 	for _, value := range []string{
 		"", "application/octet-stream", "application/zip", "image/png",
 		"application/xml", "text/javascript", "invalid",
 	} {
-		if allowedContentType(value) { t.Errorf("expected rejected content type %q", value) }
+		if allowedContentType(value) {
+			t.Errorf("expected rejected content type %q", value)
+		}
 	}
 }
 

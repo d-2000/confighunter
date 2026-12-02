@@ -64,11 +64,26 @@ jobs:
         run: |
           for script in ops/*.sh; do bash -n "$script"; done
           export APP_VERSION=ci
-          export POSTGRES_PASSWORD=ci-only-password
-          export DATABASE_URL=postgres://confighunter:ci-only-password@postgres:5432/confighunter?sslmode=disable
+          export POSTGRES_PASSWORD=ci-only-admin-password
+          export APP_DB_PASSWORD=ci-only-app-password
+          export POSTGRES_BIND_PORT=55432
+          export DATABASE_ADMIN_URL=postgres://confighunter:ci-only-admin-password@postgres:5432/confighunter?sslmode=disable
+          export DATABASE_URL=postgres://confighunter_app:ci-only-app-password@postgres:5432/confighunter?sslmode=disable
           export CONFIG_ENCRYPTION_ACTIVE_KEY_ID=ci-key
           export CONFIG_ENCRYPTION_KEYS_HOST_PATH=/tmp/ci-keyring.json
           docker compose config --quiet
+          docker compose up -d postgres
+          bash ./ops/bootstrap-app-role.sh
+          role_super="$(docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -Atqc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"')"
+          test "$role_super" = "f"
+          docker compose exec -T postgres psql -U confighunter -d confighunter -v ON_ERROR_STOP=1 -c "CREATE TABLE public._app_role_dml_test(id bigserial PRIMARY KEY, payload text)"
+          docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -c "INSERT INTO public._app_role_dml_test(payload) VALUES (current_user)"'
+          docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public._app_role_dml_test"'
+          if docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -c "CREATE TABLE public._app_role_must_not_ddl(id integer)"'; then
+            echo "Runtime database role unexpectedly has DDL privileges"
+            exit 1
+          fi
+          docker compose down -v
       - name: Build all processes
         run: make build
       - name: Build container image

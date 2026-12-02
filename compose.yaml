@@ -5,8 +5,9 @@ services:
       POSTGRES_DB: confighunter
       POSTGRES_USER: confighunter
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_BIND_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -54,7 +55,7 @@ services:
     build: .
     entrypoint: ["/app/migrate"]
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      DATABASE_URL: ${DATABASE_ADMIN_URL:?Set DATABASE_ADMIN_URL in .env}
     profiles: ["ops"]
 
   rotate-keys:

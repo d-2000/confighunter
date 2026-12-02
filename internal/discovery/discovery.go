@@ -10,17 +10,17 @@ import (
 type SourceType string
 
 const (
-	SourceGitHub SourceType = "github"
+	SourceGitHub   SourceType = "github"
 	SourceTelegram SourceType = "telegram"
-	SourceWeb SourceType = "web"
-	SourceManual SourceType = "manual"
+	SourceWeb      SourceType = "web"
+	SourceManual   SourceType = "manual"
 )
 
 type Candidate struct {
-	Type SourceType
-	URL string
-	Name string
-	Description string
+	Type         SourceType
+	URL          string
+	Name         string
+	Description  string
 	DiscoveredBy string
 }
 
@@ -37,7 +37,7 @@ type Context struct {
 
 type Result struct {
 	Candidates []Candidate
-	Rejected int
+	Rejected   int
 }
 
 // NormalizeCandidate validates and canonicalizes a discovered source URL.
@@ -52,19 +52,29 @@ func NormalizeCandidate(c Candidate) (Candidate, error) {
 		return Candidate{}, fmt.Errorf("source URL length is invalid")
 	}
 	u, err := url.Parse(strings.TrimSpace(c.URL))
-	if err != nil { return Candidate{}, fmt.Errorf("parse source URL: %w", err) }
+	if err != nil {
+		return Candidate{}, fmt.Errorf("parse source URL: %w", err)
+	}
 	if !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" {
 		return Candidate{}, fmt.Errorf("source URL must use HTTPS")
 	}
-	if u.User != nil { return Candidate{}, fmt.Errorf("source URL must not contain user information") }
-	if p := u.Port(); p != "" && p != "443" { return Candidate{}, fmt.Errorf("non-standard source ports are not allowed") }
+	if u.User != nil {
+		return Candidate{}, fmt.Errorf("source URL must not contain user information")
+	}
+	if p := u.Port(); p != "" && p != "443" {
+		return Candidate{}, fmt.Errorf("non-standard source ports are not allowed")
+	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	if ip := net.ParseIP(host); ip != nil && !isPublicIP(ip) { return Candidate{}, fmt.Errorf("non-public IP source is not allowed") }
+	if ip := net.ParseIP(host); ip != nil && !isPublicIP(ip) {
+		return Candidate{}, fmt.Errorf("non-public IP source is not allowed")
+	}
 	u.Host = host
 	u.Fragment = ""
 	u.RawFragment = ""
 	u.Scheme = "https"
-	if u.Path == "/" { u.Path = "" }
+	if u.Path == "/" {
+		u.Path = ""
+	}
 	c.URL = u.String()
 	c.Name = strings.TrimSpace(c.Name)
 	c.Description = strings.TrimSpace(c.Description)

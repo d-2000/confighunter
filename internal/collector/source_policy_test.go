@@ -1,7 +1,10 @@
 package collector
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -78,5 +81,34 @@ func TestAllowedContentTypePolicy(t *testing.T) {
 func TestEventHostDoesNotIncludePathOrQuery(t *testing.T) {
 	if got := eventHost("https://Source.Example.com/private/path?token=secret"); got != "source.example.com" {
 		t.Fatalf("event host = %q", got)
+	}
+}
+
+func TestSlogAuditLoggerWritesStructuredRedactedEvents(t *testing.T) {
+	var output bytes.Buffer
+	logger := slogAuditLogger{logger: slog.New(slog.NewJSONHandler(&output, nil))}
+	event := AuditEvent{
+		At: time.Unix(1, 0).UTC(),
+		SourceID: "source-123",
+		Type: "security_rejected",
+		Host: "source.example.com",
+		ErrorCode: "unsafe_url",
+	}
+	if err := logger.Record(t.Context(), event); err != nil {
+		t.Fatal(err)
+	}
+	got := output.String()
+	for _, field := range []string{
+		"\"source_id\":\"source-123\"",
+		"\"event_type\":\"security_rejected\"",
+		"\"host\":\"source.example.com\"",
+		"\"error_code\":\"unsafe_url\"",
+	} {
+		if !strings.Contains(got, field) {
+			t.Errorf("structured log missing %s: %s", field, got)
+		}
+	}
+	if strings.Contains(got, "token=") || strings.Contains(got, "/private/path") {
+		t.Fatalf("audit log contains sensitive URL material: %s", got)
 	}
 }

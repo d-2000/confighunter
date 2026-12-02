@@ -201,7 +201,6 @@ func validateURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-
 // NewSafeHTTPClient returns an HTTPS-only client. Proxy environment variables
 // are intentionally ignored because they would move the socket boundary away
 // from the destination whose IP this package validates and pins.

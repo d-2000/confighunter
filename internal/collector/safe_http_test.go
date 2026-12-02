@@ -145,7 +145,7 @@ func TestSafeDialerRebindingBetweenConnectionsFailsClosed(t *testing.T) {
 }
 
 func TestSafeDialerRejectsNonHTTPSPortAndNumericHosts(t *testing.T) {
-	d := NewSafeDialer(resolverFunc(func(context.Context, string, string) ([]netip.Addr, error) {
+	d := testSafeDialer(resolverFunc(func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("1.1.1.1")}, nil
 	}), dialerFunc(func(context.Context, string, string) (net.Conn, error) {
 		t.Fatal("dial must not be called")

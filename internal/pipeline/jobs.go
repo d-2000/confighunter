@@ -156,7 +156,7 @@ func (q *Queue) Complete(ctx context.Context, job *Job, outcome, errorCode strin
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO job_events (job_id, event_type, actor, metadata)
-		VALUES ($1, $2, $3, jsonb_build_object('attempt', $4, 'error_code', NULLIF($5, '')))`,
+		VALUES ($1, $2, $3, jsonb_build_object('attempt', $4::int, 'error_code', NULLIF($5::text, '')))`,
 		job.ID, status, q.workerID, job.Attempts, errorCode); err != nil {
 		return err
 	}

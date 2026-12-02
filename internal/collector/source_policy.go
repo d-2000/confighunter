@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+
+	"github.com/d-2000/confighunter/internal/logging"
 	"net/url"
 	"strings"
 	"sync"
@@ -93,9 +96,32 @@ type AuditLogger interface {
 	Record(context.Context, AuditEvent) error
 }
 
+type slogAuditLogger struct {
+	logger *slog.Logger
+}
+
+func (l slogAuditLogger) Record(ctx context.Context, event AuditEvent) error {
+	logger := l.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.LogAttrs(ctx, slog.LevelInfo, "collector_event",
+		slog.Time("event_at", event.At),
+		slog.String("source_id", event.SourceID),
+		slog.String("event_type", event.Type),
+		slog.String("host", event.Host),
+		slog.String("error_code", event.ErrorCode),
+	)
+	return nil
+}
+
 type discardAuditLogger struct{}
 
 func (discardAuditLogger) Record(context.Context, AuditEvent) error { return nil }
+
+func defaultAuditLogger() AuditLogger {
+	return slogAuditLogger{logger: logging.New("info")}
+}
 
 func eventHost(rawURL string) string {
 	u, err := url.Parse(rawURL)

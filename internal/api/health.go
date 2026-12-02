@@ -21,7 +21,9 @@ type healthResponse struct {
 
 func (h HealthHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, healthResponse{Status: "ok", Version: h.Version, Time: time.Now().UTC()})
+		writeJSON(w, http.StatusOK, healthResponse{
+			Status: "ok", Version: h.Version, Time: time.Now().UTC(),
+		})
 	})
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
 		if h.DB == nil {
@@ -32,7 +34,9 @@ func (h HealthHandler) Register(mux *http.ServeMux) {
 			http.Error(w, "not ready", http.StatusServiceUnavailable)
 			return
 		}
-		writeJSON(w, http.StatusOK, healthResponse{Status: "ready", Version: h.Version, Time: time.Now().UTC()})
+		writeJSON(w, http.StatusOK, healthResponse{
+			Status: "ready", Version: h.Version, Time: time.Now().UTC(),
+		})
 	})
 }
 

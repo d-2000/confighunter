@@ -29,14 +29,14 @@ const (
 )
 
 var (
-	ErrUnsafeURL       = errors.New("collector: unsafe URL")
-	ErrUnsafeDNS       = errors.New("collector: DNS answer violates destination policy")
-	ErrResponseTooBig  = errors.New("collector: response exceeds size limit")
-	ErrUnexpectedHTTP  = errors.New("collector: unexpected HTTP status")
-	ErrNoUsableAddress = errors.New("collector: no usable address")
-	ErrUnsupportedContentType = errors.New("collector: unsupported content type")
+	ErrUnsafeURL                  = errors.New("collector: unsafe URL")
+	ErrUnsafeDNS                  = errors.New("collector: DNS answer violates destination policy")
+	ErrResponseTooBig             = errors.New("collector: response exceeds size limit")
+	ErrUnexpectedHTTP             = errors.New("collector: unexpected HTTP status")
+	ErrNoUsableAddress            = errors.New("collector: no usable address")
+	ErrUnsupportedContentType     = errors.New("collector: unsupported content type")
 	ErrUnsupportedContentEncoding = errors.New("collector: unsupported content encoding")
-	ErrDecompressionLimit = errors.New("collector: decompression limit exceeded")
+	ErrDecompressionLimit         = errors.New("collector: decompression limit exceeded")
 )
 
 // Resolver must return all A and AAAA answers for network "ip".

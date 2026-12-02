@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net"
 	"net/http"
@@ -200,6 +201,47 @@ func TestRedirectLimit(t *testing.T) {
 	}
 	if err := client.CheckRedirect(req, via); err == nil {
 		t.Fatal("expected redirect limit rejection")
+	}
+}
+
+func TestSafeHTTPClientTransportHardening(t *testing.T) {
+	client := newSafeHTTPClient(nil, nil)
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport type = %T, want *http.Transport", client.Transport)
+	}
+	if transport.Proxy != nil {
+		t.Fatal("environment proxy must be disabled")
+	}
+	if transport.TLSClientConfig == nil || transport.TLSClientConfig.MinVersion < tls.VersionTLS12 {
+		t.Fatal("TLS 1.2 minimum must be enforced")
+	}
+	if !transport.DisableCompression || transport.MaxResponseHeaderBytes != 64<<10 {
+		t.Fatal("compression must be disabled and response headers bounded")
+	}
+	if client.Timeout != clientTimeout || client.CheckRedirect == nil {
+		t.Fatal("client timeout and redirect policy must be configured")
+	}
+}
+
+func TestRedirectDestinationDNSIsValidatedAtDial(t *testing.T) {
+	resolver := resolverFunc(func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("192.168.1.1")}, nil
+	})
+	dialed := false
+	d := testSafeDialer(resolver, dialerFunc(func(context.Context, string, string) (net.Conn, error) {
+		dialed = true
+		return nil, errors.New("must not dial")
+	}))
+	_, err := d.DialContext(context.Background(), "tcp", "redirect-target.example.com:443")
+	if !errors.Is(err, ErrUnsafeDNS) || dialed {
+		t.Fatalf("err=%v dialed=%v; redirect DNS must be rejected before connect", err, dialed)
+	}
+}
+
+func TestValidateURLRejectsEmptyExplicitPort(t *testing.T) {
+	if _, err := validateURL("https://source.example.com:/path"); err == nil {
+		t.Fatal("expected empty explicit port to be rejected")
 	}
 }
 

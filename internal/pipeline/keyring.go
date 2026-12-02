@@ -2,6 +2,10 @@ package pipeline
 
 import (
 	"bytes"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/base64"
+	"io"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -68,8 +72,9 @@ func LoadKeyringFile(activeKeyID, path string) (*Envelope, error) {
 	if err := decoder.Decode(&encoded); err != nil {
 		return nil, fmt.Errorf("pipeline: parse encryption keyring: %w", err)
 	}
-	if decoder.More() {
-		return nil, errors.New("pipeline: encryption keyring contains trailing JSON")
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return nil, errors.New("pipeline: encryption keyring contains trailing data")
 	}
 	return NewKeyringEnvelope(activeKeyID, encoded)
 }

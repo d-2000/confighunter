@@ -4,12 +4,12 @@ import (
 	"testing"
 	"testing/fstest"
 
- "github.com/d-2000/confighunter/migrations"
+	"github.com/d-2000/confighunter/migrations"
 )
 
 func TestLoadOrdersMigrationsNumerically(t *testing.T) {
 	files := fstest.MapFS{
-		"000010_later.sql":  &fstest.MapFile{Data: []byte("SELECT 10;")},
+		"000010_later.sql":   &fstest.MapFile{Data: []byte("SELECT 10;")},
 		"000002_earlier.sql": &fstest.MapFile{Data: []byte("SELECT 2;")},
 		"README.md":          &fstest.MapFile{Data: []byte("ignored")},
 	}

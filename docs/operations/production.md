@@ -1,0 +1,116 @@
+# Production operations runbook
+
+This runbook covers the first controlled deployment, PostgreSQL migrations, worker verification, and encryption-key rotation. Production secrets and database contents must never be committed to Git or pasted into chat.
+
+## 1. Provision the central VPS
+
+The intended layout is one central VPS outside Iran running Docker Compose and PostgreSQL. The independent `iran-vps` probe is a separate later deployment and is not part of this rollout. Do not modify home/shop routers.
+
+Requirements on the central VPS:
+- Docker Engine and the Docker Compose plugin.
+- A private checkout of this repository at `/opt/confighunter` (or another absolute path), with a read-only Git deploy key configured for `git fetch origin main`.
+- A reverse proxy with HTTPS termination in front of the server. Compose binds the application to loopback only; do not expose port 8080 directly to the Internet.
+- A durable backup destination with enough free space for a PostgreSQL custom-format dump.
+
+Create `.env` from `.env.example`, set a long random PostgreSQL password, and ensure the URL-encoded password in `DATABASE_URL` matches it. Keep `.env` outside version control and set mode `0600`.
+
+## 2. Provision the encryption keyring
+
+The worker and rotation utility read a JSON keyring file mounted read-only at `/run/secrets/config-encryption-keys.json`. The JSON object maps key IDs to base64-encoded random 32-byte keys. The active key ID is set separately using `CONFIG_ENCRYPTION_ACTIVE_KEY_ID`.
+
+Create the first key on the VPS without printing it to the terminal:
+
+```sh
+sudo install -d -o root -g 65532 -m 0750 /etc/confighunter/secrets
+sudo python3 - <<'PY'
+import base64, json, secrets
+path = "/etc/confighunter/secrets/config-encryption-keys.json"
+key_id = "key-2026-12-03"
+with open(path, "x", encoding="utf-8") as f:
+    json.dump({key_id: base64.b64encode(secrets.token_bytes(32)).decode("ascii")}, f)
+    f.write("\n")
+print("Created key ID:", key_id)
+PY
+sudo chown 65532:65532 /etc/confighunter/secrets/config-encryption-keys.json
+sudo chmod 0400 /etc/confighunter/secrets/config-encryption-keys.json
+```
+
+Set these values in the VPS `.env`:
+- `CONFIG_ENCRYPTION_ACTIVE_KEY_ID=key-2026-12-03`
+- `CONFIG_ENCRYPTION_KEYS_HOST_PATH=/etc/confighunter/secrets/config-encryption-keys.json`
+
+The worker refuses to start if the active key is missing or malformed. Back up the keyring through a separate encrypted secret-management/backup channel. A database backup without its corresponding encryption keys is not a recoverable backup.
+
+## 3. Configure the GitHub rollout gate
+
+Create a GitHub Environment named `production` and configure required reviewers before adding its secrets. Add these environment secrets:
+- `DEPLOY_HOST`: VPS hostname or IP.
+- `DEPLOY_USER`: restricted deployment account.
+- `DEPLOY_PATH`: absolute checkout path, for example `/opt/confighunter`.
+- `DEPLOY_SSH_PRIVATE_KEY`: deployment private key.
+- `DEPLOY_KNOWN_HOSTS`: pre-verified SSH host-key line(s); do not generate trust dynamically during deployment.
+
+The server-side Git checkout must independently have read-only access to this private repository. The workflow only runs from `main`, uses strict SSH host-key checking, serializes production rollouts, builds the application image, starts PostgreSQL, creates and verifies a database backup, applies migrations, and then updates the server and worker. Dispatch it manually from GitHub Actions only after the VPS and Environment gate are ready.
+
+## 4. Backup and apply migrations
+
+The migration runner uses a PostgreSQL advisory lock, applies each migration transactionally, stores checksums, rejects checksum drift, and is safe to rerun. The production workflow calls `ops/backup-and-migrate.sh`, which:
+1. Checks PostgreSQL health.
+2. Writes a custom-format `pg_dump` backup with restrictive permissions.
+3. Verifies the archive with `pg_restore --list`.
+4. Runs the migration container.
+5. Retains the backup; it does not automatically delete or overwrite prior backups.
+
+For a manual maintenance window, from the deployment checkout:
+
+```sh
+docker compose build server worker migrate rotate-keys
+docker compose up -d postgres
+./ops/backup-and-migrate.sh
+docker compose up -d server worker
+docker compose exec -T postgres psql -U confighunter -d confighunter -c \
+  "SELECT version, checksum, applied_at FROM schema_migrations ORDER BY version;"
+```
+
+Do not treat a successful local/CI migration as proof that the destination database has been migrated. Confirm the destination `schema_migrations` rows and retain the verified dump. Restore is an explicit operator decision; this workflow never performs an automatic destructive restore.
+
+## 5. Controlled worker, job, and audit test
+
+Choose an existing `active` source whose registered HTTPS URL is suitable for a real fetch. Obtain its UUID from the trusted source registry/database; do not pass a URL to the smoke script.
+
+With the worker running:
+
+```sh
+SOURCE_ID="<registered-active-source-uuid>" ./ops/smoke-test.sh
+```
+
+The script refuses non-active or unknown sources, creates one one-attempt `collect_source` job, waits up to 120 seconds, and verifies a terminal job status, attempt/job-event history, and at least one durable audit event. It reports counts and job status, not the source URL or credentials. A source/network rejection fails the smoke test and should be investigated rather than bypassing fetch policy.
+
+CI also runs PostgreSQL-backed end-to-end job tests (including retry and lease fencing), a durable audit insert/read test, migration idempotency, and keyring unit tests. These validate the software against CI's disposable PostgreSQL; the smoke script is the separate destination-environment check.
+
+## 6. Encryption key rotation
+
+Rotation is a two-phase operation. Never remove an old key merely because a new key is active.
+
+1. Make a verified database backup and an encrypted off-host backup of the current keyring.
+2. Generate a new random 32-byte key with a new, never-reused key ID. Add it to the keyring JSON while retaining every old key.
+3. Set `CONFIG_ENCRYPTION_ACTIVE_KEY_ID` to the new ID. Restarting the worker makes all new payloads use the new key while old payloads remain decryptable.
+4. Stop the worker during the re-encryption pass to prevent concurrent writes:
+   `docker compose stop worker`.
+5. Validate every old ciphertext without changing rows:
+   `docker compose run --rm rotate-keys --dry-run`.
+6. If validation succeeds, perform the rotation:
+   `docker compose run --rm rotate-keys`.
+   It processes 100 rows per transaction, authenticates/decrypts with each row's stored key ID, re-encrypts with the active key, and updates the key ID atomically. It aborts on unknown keys, authentication failures, or concurrent row changes.
+7. Verify no rows remain on old key IDs:
+   `docker compose exec -T postgres psql -U confighunter -d confighunter -c "SELECT encryption_key_id, count(*) FROM config_versions GROUP BY encryption_key_id ORDER BY encryption_key_id;"`.
+8. Restart the worker: `docker compose up -d worker`. Keep old keys in encrypted escrow until every database backup containing ciphertext encrypted by them has expired and been securely deleted.
+
+If rotation fails, leave all keys in the keyring. Completed batches are committed, so rerunning the command safely continues with remaining rows. Never discard an old key to resolve a decryption error.
+
+## Operational boundaries
+
+- This repository change does not provision a VPS, create GitHub Environment secrets, configure a reverse proxy, or run a production migration.
+- Do not use the GitHub Actions deployment workflow until the target host, host-key pin, server checkout, keyring file, database password, backup location, and production approval gate have been configured and reviewed.
+- The current per-source rate/concurrency limiter is process-local; run one worker replica until distributed quota coordination is implemented.
+- The keyring file contains raw encryption keys. Restrict its owner, permissions, backup channel, and access accordingly.

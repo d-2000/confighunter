@@ -37,7 +37,71 @@ var (
 	ErrUnsupportedContentType     = errors.New("collector: unsupported content type")
 	ErrUnsupportedContentEncoding = errors.New("collector: unsupported content encoding")
 	ErrDecompressionLimit         = errors.New("collector: decompression limit exceeded")
+	ErrInvalidResponseBody        = errors.New("collector: invalid response body")
 )
+
+type HTTPStatusError struct {
+	StatusCode int
+}
+
+func (e *HTTPStatusError) Error() string {
+	return fmt.Sprintf("%v: %d", ErrUnexpectedHTTP, e.StatusCode)
+}
+
+func (e *HTTPStatusError) Unwrap() error { return ErrUnexpectedHTTP }
+
+// IsPermanentFetchError identifies policy/content failures and ordinary 4xx
+// responses. Timeouts, rate limits, 5xx and transport failures remain retryable.
+func IsPermanentFetchError(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	switch {
+	case errors.Is(err, ErrUnsafeURL),
+		errors.Is(err, ErrUnsafeDNS),
+		errors.Is(err, ErrUnsupportedContentType),
+		errors.Is(err, ErrUnsupportedContentEncoding),
+		errors.Is(err, ErrResponseTooBig),
+		errors.Is(err, ErrDecompressionLimit),
+		errors.Is(err, ErrInvalidResponseBody):
+		return true
+	}
+	var statusErr *HTTPStatusError
+	if errors.As(err, &statusErr) {
+		return statusErr.StatusCode >= 400 && statusErr.StatusCode < 500 &&
+			statusErr.StatusCode != 408 && statusErr.StatusCode != 425 && statusErr.StatusCode != 429
+	}
+	return false
+}
+
+func FetchErrorCode(err error) string {
+	var statusErr *HTTPStatusError
+	if errors.As(err, &statusErr) {
+		return fmt.Sprintf("http_%d", statusErr.StatusCode)
+	}
+	switch {
+	case errors.Is(err, ErrUnsafeURL):
+		return "unsafe_url"
+	case errors.Is(err, ErrUnsafeDNS):
+		return "unsafe_dns"
+	case errors.Is(err, ErrUnsupportedContentType):
+		return "unsupported_content_type"
+	case errors.Is(err, ErrUnsupportedContentEncoding):
+		return "unsupported_content_encoding"
+	case errors.Is(err, ErrResponseTooBig):
+		return "response_too_big"
+	case errors.Is(err, ErrDecompressionLimit):
+		return "decompression_limit"
+	case errors.Is(err, ErrInvalidResponseBody):
+		return "invalid_response_body"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	default:
+		return "fetch_failed"
+	}
+}
 
 // Resolver must return all A and AAAA answers for network "ip".
 type Resolver interface {
@@ -331,7 +395,7 @@ func (f *Fetcher) Fetch(ctx context.Context, sourceID, rawURL string, maxBytes i
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		fetchErr := fmt.Errorf("%w: %d", ErrUnexpectedHTTP, resp.StatusCode)
+		fetchErr := &HTTPStatusError{StatusCode: resp.StatusCode}
 		if auditErr := audit(ctx, f.audit, AuditEvent{SourceID: sourceID, Type: "fetch_failed", Host: host, ErrorCode: "http_status"}); auditErr != nil {
 			return FetchResult{StatusCode: resp.StatusCode}, errors.Join(fetchErr, auditErr)
 		}
@@ -394,12 +458,12 @@ func readBoundedDecodedBody(body io.Reader, encoding string, maxBytes int64) ([]
 	case "gzip":
 		reader, err := gzip.NewReader(bytes.NewReader(wire))
 		if err != nil {
-			return nil, fmt.Errorf("collector: invalid gzip body: %w", err)
+			return nil, fmt.Errorf("%w: invalid gzip body: %v", ErrInvalidResponseBody, err)
 		}
 		defer reader.Close()
 		decoded, err := io.ReadAll(io.LimitReader(reader, maxBytes+1))
 		if err != nil {
-			return nil, fmt.Errorf("collector: decompress gzip body: %w", err)
+			return nil, fmt.Errorf("%w: gzip decompression: %v", ErrInvalidResponseBody, err)
 		}
 		if int64(len(decoded)) > maxBytes || int64(len(decoded)) > int64(len(wire))*maxDecompressionRatio {
 			return nil, ErrDecompressionLimit

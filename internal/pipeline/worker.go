@@ -13,7 +13,9 @@ type Worker struct {
 	queue        *Queue
 	processor    *Processor
 	logger       *slog.Logger
-	pollInterval time.Duration
+	pollInterval      time.Duration
+	heartbeatInterval time.Duration
+	shutdownGrace     time.Duration
 }
 
 func NewWorker(queue *Queue, processor *Processor, logger *slog.Logger) (*Worker, error) {
@@ -23,7 +25,11 @@ func NewWorker(queue *Queue, processor *Processor, logger *slog.Logger) (*Worker
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Worker{queue: queue, processor: processor, logger: logger, pollInterval: time.Second}, nil
+	return &Worker{
+		queue: queue, processor: processor, logger: logger,
+		pollInterval: time.Second, heartbeatInterval: 30 * time.Second,
+		shutdownGrace: 30 * time.Second,
+	}, nil
 }
 
 func (w *Worker) Run(ctx context.Context) error {
@@ -46,27 +52,41 @@ func (w *Worker) Run(ctx context.Context) error {
 			continue
 		}
 		started := time.Now()
-		err = w.handle(ctx, job)
-		code := ""
-		outcome := ""
-		if err != nil {
-			code = "job_processing_failed"
-			outcome = "retryable"
-			w.logger.Error("collector job failed", "job_id", job.ID, "error_code", code)
+		var jobErr error
+		safeToComplete := true
+		if ctx.Err() != nil {
+			jobErr = ctx.Err()
+		} else {
+			jobErr, safeToComplete = w.runJob(ctx, job)
 		}
-		if completeErr := w.queue.Complete(ctx, job, outcome, code, time.Since(started)); completeErr != nil {
+		if !safeToComplete {
+			// Do not race a still-running handler with Complete. The lease reaper
+			// will recover this job after the process is stopped.
+			return fmt.Errorf("pipeline: job %s did not stop; leaving lease for recovery: %w", job.ID, jobErr)
+		}
+		outcome, code := classifyJobError(jobErr)
+		if jobErr != nil {
+			w.logger.Error("collector job failed", "job_id", job.ID, "error_code", code, "outcome", outcome)
+		}
+		completeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		completeErr := w.queue.Complete(completeCtx, job, outcome, code, time.Since(started))
+		cancel()
+		if completeErr != nil {
 			return fmt.Errorf("pipeline: complete job %s: %w", job.ID, completeErr)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 	}
 }
 
 func (w *Worker) handle(ctx context.Context, job *Job) error {
 	if job.Type != "collect_source" {
-		return fmt.Errorf("pipeline: unsupported job type %q", job.Type)
+		return permanentJobFailure("unsupported_job_type", fmt.Errorf("pipeline: unsupported job type %q", job.Type))
 	}
 	var payload map[string]string
 	if err := json.Unmarshal(job.Payload, &payload); err != nil || payload["source_id"] == "" {
-		return errors.New("pipeline: invalid collect_source payload")
+		return permanentJobFailure("invalid_job_payload", errors.New("pipeline: invalid collect_source payload"))
 	}
 	return w.processor.ProcessSource(ctx, payload["source_id"])
 }

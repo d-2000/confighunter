@@ -4,7 +4,8 @@ set -Eeuo pipefail
 # Creates and verifies a PostgreSQL custom-format backup before applying migrations.
 # Run from the deployment checkout after the new image has been built.
 umask 077
-backup_dir="${BACKUP_DIR:-./backups}"
+state_home="${XDG_STATE_HOME:-${HOME:?HOME must be set}/.local/state}"
+backup_dir="${BACKUP_DIR:-$state_home/confighunter/backups}"
 timestamp="$(date -u +%Y%m%dT%H%M%S)-$(date +%s%N)"
 mkdir -p "$backup_dir"
 chmod 700 "$backup_dir"

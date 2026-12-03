@@ -20,26 +20,36 @@ The Compose file passes the HTTP timeout, shutdown, and database-pool settings f
 
 The worker and rotation utility read a JSON keyring file mounted read-only at `/run/secrets/config-encryption-keys.json`. The JSON object maps key IDs to base64-encoded random 32-byte keys. The active key ID is set separately using `CONFIG_ENCRYPTION_ACTIVE_KEY_ID`.
 
-Create the directory and keyring on the VPS without printing key material:
+Create the directory and keyring on the VPS without printing key material. For the current VPS, the Rootless Docker daemon runs as `deploy`, and the tested host mapping for container UID/GID `65532:65532` is `165531:165531`.
+
+First create a private parent directory owned by `deploy`. The `secrets` directory must be traversable by the mapped container identity while remaining protected by that private parent:
 
 ```sh
-sudo install -d -o root -g root -m 0700 /etc/confighunter/secrets
+sudo install -d -o deploy -g deploy -m 0700 /home/deploy/.config/confighunter
+sudo install -d -o 165531 -g 165531 -m 0711 /home/deploy/.config/confighunter/secrets
 sudo python3 - <<'PY'
 import base64, json, secrets
-path = "/etc/confighunter/secrets/config-encryption-keys.json"
+path = "/home/deploy/.config/confighunter/secrets/config-encryption-keys.json"
 key_id = "key-2026-12-04-initial"
 with open(path, "x", encoding="utf-8") as f:
     json.dump({key_id: base64.b64encode(secrets.token_bytes(32)).decode("ascii")}, f)
-    f.write("\n")
+    f.write("\\n")
 print("Created key ID:", key_id)
 PY
+sudo chown 165531:165531 /home/deploy/.config/confighunter/secrets/config-encryption-keys.json
+sudo chmod 0400 /home/deploy/.config/confighunter/secrets/config-encryption-keys.json
 ```
 
-**Rootless Docker ownership requirement:** the worker runs as container UID/GID `65532:65532`, but Rootless Docker maps container IDs to different host IDs. Therefore, do not run `chown 65532:65532` on the host and assume the worker can read the file. Before starting the worker, determine the host UID/GID mapped from container UID/GID 65532 using the actual Rootless Docker user-namespace mapping on this VPS. Set the keyring directory and file ownership to the corresponding host-mapped identity, with directory mode `0700` and file mode `0400`. Then verify that a test process running as container UID/GID `65532:65532` can traverse the directory and read the mounted file. Do not weaken the file to world-readable as a workaround. This mapping is host-specific and must be checked again if the Rootless Docker configuration changes.
+**Rootless Docker ownership and path requirements:**
+- The worker runs as container UID/GID `65532:65532`. Rootless Docker maps these IDs to host IDs; never assume the container IDs are the host IDs.
+- On the current VPS, the verified mapping is `65532:65532` in the container to `165531:165531` on the host. Recalculate this mapping from the actual Rootless Docker user namespace on any other host, or after changing its configuration; replace `165531:165531` in the commands accordingly.
+- Keep `/home/deploy/.config/confighunter` owned by `deploy:deploy` with mode `0700`. Set the `secrets` directory to the mapped host UID/GID with mode `0711`, and the keyring file to the mapped host UID/GID with mode `0400`. The private parent prevents other host users from traversing the path; the execute bits on `secrets` allow the mapped container identity to reach the file.
+- The keyring source path must be visible in the Rootless Docker daemon's mount namespace. On this VPS, `/home/deploy/.config` is on the shared home filesystem, whereas host `/etc` is a separate mount in the daemon's namespace and is not a usable bind-mount source. Do not put this keyring under `/etc` for this deployment.
+- Before starting the worker, verify that the source path is visible to the daemon and that a test process running as container UID/GID `65532:65532` can read the mounted file. Mount it read-only (`:ro`). A read test should discard file contents rather than print key material. Do not weaken the file to world-readable as a workaround.
 
 Set these values in the VPS `.env`:
 - `CONFIG_ENCRYPTION_ACTIVE_KEY_ID=key-2026-12-04-initial`
-- `CONFIG_ENCRYPTION_KEYS_HOST_PATH=/etc/confighunter/secrets/config-encryption-keys.json`
+- `CONFIG_ENCRYPTION_KEYS_HOST_PATH=/home/deploy/.config/confighunter/secrets/config-encryption-keys.json`
 
 The worker refuses to start if the active key is missing or malformed. Back up the keyring through a separate encrypted secret-management/backup channel. A database backup without its corresponding encryption keys is not a recoverable backup.
 

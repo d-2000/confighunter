@@ -28,6 +28,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
@@ -37,6 +38,11 @@ jobs:
           test -n "$DEPLOY_PATH"
           test -n "$DEPLOY_SSH_PRIVATE_KEY"
           test -n "$DEPLOY_KNOWN_HOSTS"
+          DEPLOY_PORT="${DEPLOY_PORT:-22}"
+          [[ "$DEPLOY_PORT" =~ ^[0-9]+$ ]] && (( DEPLOY_PORT >= 1 && DEPLOY_PORT <= 65535 )) || {
+            echo "DEPLOY_PORT must be an integer from 1 to 65535"
+            exit 1
+          }
           [[ "$DEPLOY_PATH" =~ ^/[a-zA-Z0-9_./-]+$ ]] || {
             echo "DEPLOY_PATH must be a simple absolute path"
             exit 1
@@ -46,10 +52,12 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
           set -Eeuo pipefail
+          DEPLOY_PORT="${DEPLOY_PORT:-22}"
           install -d -m 700 "$HOME/.ssh"
           key_file="$HOME/.ssh/confighunter_deploy"
           known_hosts_file="$HOME/.ssh/known_hosts"
@@ -58,7 +66,7 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$known_hosts_file"
           chmod 600 "$key_file" "$known_hosts_file"
           ssh-keygen -y -f "$key_file" >/dev/null
-          ssh -i "$key_file" \
+          ssh -p "$DEPLOY_PORT" -i "$key_file" \
             -o BatchMode=yes \
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \

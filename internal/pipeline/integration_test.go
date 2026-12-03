@@ -254,7 +254,6 @@ func TestQueueRetryTracksAttemptsAndEventuallySucceeds(t *testing.T) {
 	}
 }
 
-
 func TestQueueRenewLeaseExtendsOnlyCurrentLease(t *testing.T) {
 	db := integrationDB(t)
 	ctx := context.Background()

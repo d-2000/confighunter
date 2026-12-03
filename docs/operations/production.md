@@ -33,7 +33,7 @@ path = "/home/deploy/.config/confighunter/secrets/config-encryption-keys.json"
 key_id = "key-2026-12-04-initial"
 with open(path, "x", encoding="utf-8") as f:
     json.dump({key_id: base64.b64encode(secrets.token_bytes(32)).decode("ascii")}, f)
-    f.write("\\n")
+    f.write("\n")
 print("Created key ID:", key_id)
 PY
 sudo chown 165531:165531 /home/deploy/.config/confighunter/secrets/config-encryption-keys.json

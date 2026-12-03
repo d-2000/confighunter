@@ -61,7 +61,7 @@ The server and worker use the non-superuser `confighunter_app` role, which has r
 4. Runs the migration container.
 5. Retains the backup; it does not automatically delete or overwrite prior backups.
 
-The default backup directory is `$HOME/.local/state/confighunter/backups`, or `$XDG_STATE_HOME/confighunter/backups` when `XDG_STATE_HOME` is set. To override it, set `BACKUP_DIR` to a durable directory **outside the Git checkout and Docker build context**. Do not point it at a repository subdirectory; backup dumps and partial files contain database contents and must never enter source control or an image build context. The repository also excludes its root-level `backups/` directory from Git and Docker contexts as defense in depth.
+The default backup directory is `$HOME/.local/state/confighunter/backups`, or `$XDG_STATE_HOME/confighunter/backups` when `XDG_STATE_HOME` is set. To override it, set `BACKUP_DIR` to a dedicated, durable directory **outside the Git checkout and Docker build context**, owned by the deployment user with mode `0700`. Do not point it at a repository subdirectory; backup dumps and partial files contain database contents and must never enter source control or an image build context. The repository also excludes its root-level `backups/` directory from Git and Docker contexts as defense in depth.
 
 For a manual maintenance window, from the deployment checkout:
 

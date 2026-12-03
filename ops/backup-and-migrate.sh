@@ -16,7 +16,13 @@ case "$backup_dir" in
     exit 1
     ;;
 esac
-mkdir -p "$backup_dir"
+if [[ ! -e "$backup_dir" ]]; then
+  mkdir -p "$backup_dir"
+  chmod 700 "$backup_dir"
+elif [[ ! -d "$backup_dir" ]]; then
+  echo "BACKUP_DIR must be a directory" >&2
+  exit 1
+fi
 backup_dir="$(realpath -e -- "$backup_dir")"
 checkout_root="$(git rev-parse --show-toplevel)"
 checkout_root="$(realpath -e -- "$checkout_root")"
@@ -26,7 +32,12 @@ case "$backup_dir/" in
     exit 1
     ;;
 esac
-chmod 700 "$backup_dir"
+dir_mode="$(stat -c '%a' "$backup_dir")"
+dir_owner="$(stat -c '%u' "$backup_dir")"
+if [[ "$dir_mode" != "700" || "$dir_owner" != "$(id -u)" ]]; then
+  echo "BACKUP_DIR must be owned by the deployment user and have mode 0700" >&2
+  exit 1
+fi
 
 timestamp="$(date -u +%Y%m%dT%H%M%S)-$(date +%s%N)"
 backup_file="$backup_dir/confighunter-before-migrate-$timestamp.dump"

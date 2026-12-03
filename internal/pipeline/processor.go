@@ -47,14 +47,27 @@ func (p *Processor) ProcessSource(ctx context.Context, sourceID string) error {
 		return fmt.Errorf("pipeline: load source: %w", err)
 	}
 	if status != "pending" && status != "active" {
-		return errors.New("pipeline: source is not collectable")
+		return permanentJobFailure("source_not_collectable", errors.New("pipeline: source is not collectable"))
 	}
 
 	started := time.Now()
 	fetched, fetchErr := p.fetcher.Fetch(ctx, sourceID, canonicalURL, p.maxBody)
 	if fetchErr != nil {
-		if recordErr := p.recordFailure(ctx, sourceID, "network_error", safeErrorCode(fetchErr), time.Since(started)); recordErr != nil {
-			return errors.Join(fetchErr, recordErr)
+		snapshotStatus := "network_error"
+		var statusErr *collector.HTTPStatusError
+		if errors.As(fetchErr, &statusErr) {
+			snapshotStatus = "http_error"
+		} else if collector.IsPermanentFetchError(fetchErr) {
+			snapshotStatus = "rejected"
+		}
+		errorCode := safeErrorCode(fetchErr)
+		if recordErr := p.recordFailure(ctx, sourceID, snapshotStatus, errorCode, time.Since(started)); recordErr != nil {
+			// A failed persistence operation remains retryable even if the
+			// original fetch error was permanent.
+			return fmt.Errorf("pipeline: record fetch failure (%s): %w", errorCode, recordErr)
+		}
+		if collector.IsPermanentFetchError(fetchErr) {
+			return permanentJobFailure(errorCode, fetchErr)
 		}
 		return fetchErr
 	}
@@ -104,9 +117,8 @@ func (p *Processor) ProcessSource(ctx context.Context, sourceID string) error {
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("pipeline: commit source result: %w", err)
 	}
-	if parseErr != nil {
-		return parseErr
-	}
+	// A rejected body is a successfully recorded observation, not a failed
+	// queue operation. Retrying it would fetch the same content repeatedly.
 	return nil
 }
 
@@ -155,31 +167,32 @@ func (p *Processor) persistConfig(ctx context.Context, tx pgx.Tx, sourceID, snap
 }
 
 func (p *Processor) recordFailure(ctx context.Context, sourceID, status, code string, elapsed time.Duration) error {
-	_, err := p.db.Exec(ctx, `
+	tx, err := p.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return fmt.Errorf("pipeline: begin failed-fetch persistence: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `
 		INSERT INTO source_snapshots (source_id, fetch_status, error_code, duration_ms)
 		VALUES ($1, $2, $3, $4)`, sourceID, status, code, elapsed.Milliseconds())
 	if err != nil {
 		return fmt.Errorf("pipeline: persist failed fetch snapshot: %w", err)
 	}
-	_, err = p.db.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		UPDATE sources SET last_checked_at = now(), consecutive_failures = consecutive_failures + 1,
 			next_fetch_at = now() + make_interval(secs => polling_interval_seconds), updated_at = now()
 		WHERE id = $1`, sourceID)
 	if err != nil {
 		return fmt.Errorf("pipeline: update failed source lifecycle: %w", err)
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("pipeline: commit failed-fetch persistence: %w", err)
+	}
 	return nil
 }
 
 func safeErrorCode(err error) string {
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return "timeout"
-	case errors.Is(err, context.Canceled):
-		return "cancelled"
-	default:
-		return "fetch_failed"
-	}
+	return collector.FetchErrorCode(err)
 }
 
 func nullableString(s string) any {

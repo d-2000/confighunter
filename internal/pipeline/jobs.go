@@ -162,3 +162,23 @@ func (q *Queue) Complete(ctx context.Context, job *Job, outcome, errorCode strin
 	}
 	return tx.Commit(ctx)
 }
+
+// RenewLease extends a job lease only while this worker still owns the
+// unexpired lease. A stale worker cannot resurrect a lease after expiry.
+func (q *Queue) RenewLease(ctx context.Context, job *Job) error {
+	if job == nil {
+		return errors.New("pipeline: nil job")
+	}
+	tag, err := q.db.Exec(ctx, `
+		UPDATE jobs SET lease_until = now() + ($1 * interval '1 second'), updated_at = now()
+		WHERE id = $2 AND status = 'running' AND lease_owner = $3
+			AND lease_token = $4 AND lease_until > now()`,
+		q.lease.Seconds(), job.ID, q.workerID, job.LeaseToken)
+	if err != nil {
+		return fmt.Errorf("pipeline: renew job lease: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return errors.New("pipeline: job lease lost before heartbeat")
+	}
+	return nil
+}

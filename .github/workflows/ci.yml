@@ -71,7 +71,24 @@ jobs:
           export DATABASE_URL=postgres://confighunter_app:ci-only-app-password@postgres:5432/confighunter?sslmode=disable
           export CONFIG_ENCRYPTION_ACTIVE_KEY_ID=ci-key
           export CONFIG_ENCRYPTION_KEYS_HOST_PATH=/tmp/ci-keyring.json
+          export HTTP_READ_TIMEOUT=7s
+          export HTTP_WRITE_TIMEOUT=11s
+          export HTTP_IDLE_TIMEOUT=61s
+          export SHUTDOWN_TIMEOUT=17s
+          export DATABASE_MAX_CONNS=7
+          export DATABASE_MIN_CONNS=2
+          export DATABASE_CONNECT_TIMEOUT=8s
           docker compose config --quiet
+          compose_config="$(docker compose config --format json)"
+          printf '%s' "$compose_config" | jq -e '
+            .services.server.environment.HTTP_READ_TIMEOUT == "7s" and
+            .services.server.environment.HTTP_WRITE_TIMEOUT == "11s" and
+            .services.server.environment.HTTP_IDLE_TIMEOUT == "61s" and
+            .services.server.environment.SHUTDOWN_TIMEOUT == "17s" and
+            .services.server.environment.DATABASE_MAX_CONNS == "7" and
+            .services.worker.environment.DATABASE_MAX_CONNS == "7" and
+            .services.worker.environment.DATABASE_CONNECT_TIMEOUT == "8s"
+          ' >/dev/null
           docker compose up -d postgres
           bash ./ops/bootstrap-app-role.sh
           role_super="$(docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -Atqc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"')"

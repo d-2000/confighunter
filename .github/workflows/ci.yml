@@ -84,6 +84,37 @@ jobs:
             exit 1
           fi
           docker compose down -v
+      - name: Test backup directory isolation
+        run: |
+          test_root="$(mktemp -d)"
+          trap 'rm -rf "$test_root" "$GITHUB_WORKSPACE/.test-backups"' EXIT
+          mkdir -p "$test_root/bin" "$test_root/home"
+          cat > "$test_root/bin/docker" <<'SH'
+          #!/usr/bin/env bash
+          set -eu
+          case "$*" in
+            *pg_isready*) exit 0 ;;
+            *pg_dump*) printf 'fake-postgres-custom-dump\\n' ;;
+            *pg_restore*) cat >/dev/null ;;
+            *"compose run --rm migrate"*) exit 0 ;;
+            *) echo "Unexpected docker invocation: $*" >&2; exit 1 ;;
+          esac
+          SH
+          chmod +x "$test_root/bin/docker"
+          HOME="$test_root/home" PATH="$test_root/bin:$PATH" bash ./ops/backup-and-migrate.sh
+          backup_dir="$test_root/home/.local/state/confighunter/backups"
+          backup_file="$(find "$backup_dir" -maxdepth 1 -type f -name '*.dump' -print -quit)"
+          test -n "$backup_file"
+          test "$(stat -c '%a' "$backup_dir")" = "700"
+          test "$(stat -c '%a' "$backup_file")" = "600"
+          if HOME="$test_root/home" BACKUP_DIR="$GITHUB_WORKSPACE/.test-backups" PATH="$test_root/bin:$PATH" bash ./ops/backup-and-migrate.sh; then
+            echo "Backup script accepted a directory inside the checkout"
+            exit 1
+          fi
+          if HOME="$test_root/home" BACKUP_DIR="./relative-backups" PATH="$test_root/bin:$PATH" bash ./ops/backup-and-migrate.sh; then
+            echo "Backup script accepted a relative backup path"
+            exit 1
+          fi
       - name: Build all processes
         run: make build
       - name: Build container image

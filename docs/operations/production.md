@@ -10,7 +10,7 @@ Requirements on the central VPS:
 - Docker Engine and the Docker Compose plugin.
 - A private checkout of this repository at `/opt/confighunter` (or another absolute path), with a read-only Git deploy key configured for `git fetch origin main`.
 - A reverse proxy with HTTPS termination in front of the server. Compose binds the application to loopback only; do not expose port 8080 directly to the Internet.
-- A durable backup destination with enough free space for a PostgreSQL custom-format dump.
+- A durable backup destination with enough free space for a PostgreSQL custom-format dump. By default, migration backups are written outside the checkout to `$HOME/.local/state/confighunter/backups` (or `$XDG_STATE_HOME/confighunter/backups` when `XDG_STATE_HOME` is set). The script creates the directory with mode `0700` and files with mode `0600` (via `umask 077`). Ensure this state directory is on durable storage and included in the backup/retention plan.
 
 Create `.env` from `.env.example`. Generate separate URL-safe passwords with `openssl rand -hex 32`: `POSTGRES_PASSWORD` for the PostgreSQL admin/migration role and `APP_DB_PASSWORD` for the runtime role. Set `DATABASE_ADMIN_URL` to the `confighunter` admin account and `DATABASE_URL` to `confighunter_app`; both must use their matching passwords. Keep `.env` outside version control and set mode `0600`.
 
@@ -56,10 +56,12 @@ The server-side Git checkout must independently have read-only access to this pr
 
 The server and worker use the non-superuser `confighunter_app` role, which has runtime DML and sequence privileges but no DDL or role-management rights. The `confighunter` admin role is reserved for migrations, backups and role bootstrap. `ops/bootstrap-app-role.sh` creates or updates the restricted role and grants default privileges for future migration-created tables. The migration runner uses a PostgreSQL advisory lock, applies each migration transactionally, stores checksums, rejects checksum drift, and is safe to rerun. The production workflow calls `ops/backup-and-migrate.sh`, which:
 1. Checks PostgreSQL health.
-2. Writes a custom-format `pg_dump` backup with restrictive permissions.
+2. Writes a custom-format `pg_dump` backup with restrictive permissions outside the repository checkout by default.
 3. Verifies the archive with `pg_restore --list`.
 4. Runs the migration container.
 5. Retains the backup; it does not automatically delete or overwrite prior backups.
+
+The default backup directory is `$HOME/.local/state/confighunter/backups`, or `$XDG_STATE_HOME/confighunter/backups` when `XDG_STATE_HOME` is set. To override it, set `BACKUP_DIR` to a dedicated, durable directory **outside the Git checkout and Docker build context**, owned by the deployment user with mode `0700`. Do not point it at a repository subdirectory; backup dumps and partial files contain database contents and must never enter source control or an image build context. The repository also excludes its root-level `backups/` directory from Git and Docker contexts as defense in depth.
 
 For a manual maintenance window, from the deployment checkout:
 

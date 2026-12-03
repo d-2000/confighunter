@@ -6,9 +6,29 @@ set -Eeuo pipefail
 umask 077
 state_home="${XDG_STATE_HOME:-${HOME:?HOME must be set}/.local/state}"
 backup_dir="${BACKUP_DIR:-$state_home/confighunter/backups}"
-timestamp="$(date -u +%Y%m%dT%H%M%S)-$(date +%s%N)"
+
+# Refuse relative paths and paths inside the checkout: dumps must never enter
+# the Git repository or the Docker build context, even when BACKUP_DIR is set.
+case "$backup_dir" in
+  /*) ;;
+  *)
+    echo "BACKUP_DIR must be an absolute path outside the repository checkout" >&2
+    exit 1
+    ;;
+esac
 mkdir -p "$backup_dir"
+backup_dir="$(realpath -e -- "$backup_dir")"
+checkout_root="$(git rev-parse --show-toplevel)"
+checkout_root="$(realpath -e -- "$checkout_root")"
+case "$backup_dir/" in
+  "$checkout_root/"*)
+    echo "Backup directory must be outside the repository checkout and Docker build context" >&2
+    exit 1
+    ;;
+esac
 chmod 700 "$backup_dir"
+
+timestamp="$(date -u +%Y%m%dT%H%M%S)-$(date +%s%N)"
 backup_file="$backup_dir/confighunter-before-migrate-$timestamp.dump"
 backup_tmp="$backup_file.partial"
 trap 'rm -f "$backup_tmp"' EXIT

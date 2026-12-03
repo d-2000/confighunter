@@ -10,9 +10,9 @@ import (
 )
 
 type Worker struct {
-	queue        *Queue
-	processor    *Processor
-	logger       *slog.Logger
+	queue             *Queue
+	processor         *Processor
+	logger            *slog.Logger
 	pollInterval      time.Duration
 	heartbeatInterval time.Duration
 	shutdownGrace     time.Duration

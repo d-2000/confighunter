@@ -7,36 +7,38 @@ This runbook covers the first controlled deployment, PostgreSQL migrations, work
 The intended layout is one central VPS outside Iran running Docker Compose and PostgreSQL. The independent `iran-vps` probe is a separate later deployment and is not part of this rollout. Do not modify home/shop routers.
 
 Requirements on the central VPS:
-- Docker Engine and the Docker Compose plugin.
-- A private checkout of this repository at `/opt/confighunter` (or another absolute path), with a read-only Git deploy key configured for `git fetch origin main`.
+- Docker Engine and the Docker Compose plugin. The supported deployment uses the host's Rootless Docker daemon; do not assume container UIDs equal host UIDs.
+- A checkout of this public repository at `/opt/confighunter` (or another absolute path). A Git deploy key is not required for read-only fetches while the repository remains public. Reassess this if repository visibility changes.
 - A reverse proxy with HTTPS termination in front of the server. Compose binds the application to loopback only; do not expose port 8080 directly to the Internet.
 - A durable backup destination with enough free space for a PostgreSQL custom-format dump. By default, migration backups are written outside the checkout to `$HOME/.local/state/confighunter/backups` (or `$XDG_STATE_HOME/confighunter/backups` when `XDG_STATE_HOME` is set). The script creates the directory with mode `0700` and files with mode `0600` (via `umask 077`). Ensure this state directory is on durable storage and included in the backup/retention plan.
 
 Create `.env` from `.env.example`. Generate separate URL-safe passwords with `openssl rand -hex 32`: `POSTGRES_PASSWORD` for the PostgreSQL admin/migration role and `APP_DB_PASSWORD` for the runtime role. Set `DATABASE_ADMIN_URL` to the `confighunter` admin account and `DATABASE_URL` to `confighunter_app`; both must use their matching passwords. Keep `.env` outside version control and set mode `0600`.
 
+The Compose file passes the HTTP timeout, shutdown, and database-pool settings from `.env` to the server; database-pool settings are also passed to the worker. Keep the sample values unless there is a measured reason to change them.
+
 ## 2. Provision the encryption keyring
 
 The worker and rotation utility read a JSON keyring file mounted read-only at `/run/secrets/config-encryption-keys.json`. The JSON object maps key IDs to base64-encoded random 32-byte keys. The active key ID is set separately using `CONFIG_ENCRYPTION_ACTIVE_KEY_ID`.
 
-Create the first key on the VPS without printing it to the terminal:
+Create the directory and keyring on the VPS without printing key material:
 
 ```sh
-sudo install -d -o root -g 65532 -m 0750 /etc/confighunter/secrets
+sudo install -d -o root -g root -m 0700 /etc/confighunter/secrets
 sudo python3 - <<'PY'
 import base64, json, secrets
 path = "/etc/confighunter/secrets/config-encryption-keys.json"
-key_id = "key-2026-12-03"
+key_id = "key-2026-12-04-initial"
 with open(path, "x", encoding="utf-8") as f:
     json.dump({key_id: base64.b64encode(secrets.token_bytes(32)).decode("ascii")}, f)
     f.write("\n")
 print("Created key ID:", key_id)
 PY
-sudo chown 65532:65532 /etc/confighunter/secrets/config-encryption-keys.json
-sudo chmod 0400 /etc/confighunter/secrets/config-encryption-keys.json
 ```
 
+**Rootless Docker ownership requirement:** the worker runs as container UID/GID `65532:65532`, but Rootless Docker maps container IDs to different host IDs. Therefore, do not run `chown 65532:65532` on the host and assume the worker can read the file. Before starting the worker, determine the host UID/GID mapped from container UID/GID 65532 using the actual Rootless Docker user-namespace mapping on this VPS. Set the keyring directory and file ownership to the corresponding host-mapped identity, with directory mode `0700` and file mode `0400`. Then verify that a test process running as container UID/GID `65532:65532` can traverse the directory and read the mounted file. Do not weaken the file to world-readable as a workaround. This mapping is host-specific and must be checked again if the Rootless Docker configuration changes.
+
 Set these values in the VPS `.env`:
-- `CONFIG_ENCRYPTION_ACTIVE_KEY_ID=key-2026-12-03`
+- `CONFIG_ENCRYPTION_ACTIVE_KEY_ID=key-2026-12-04-initial`
 - `CONFIG_ENCRYPTION_KEYS_HOST_PATH=/etc/confighunter/secrets/config-encryption-keys.json`
 
 The worker refuses to start if the active key is missing or malformed. Back up the keyring through a separate encrypted secret-management/backup channel. A database backup without its corresponding encryption keys is not a recoverable backup.
@@ -47,10 +49,11 @@ Create a GitHub Environment named `production` and configure required reviewers 
 - `DEPLOY_HOST`: VPS hostname or IP.
 - `DEPLOY_USER`: restricted deployment account.
 - `DEPLOY_PATH`: absolute checkout path, for example `/opt/confighunter`.
+- `DEPLOY_PORT`: SSH port; set to `6579` for the current VPS.
 - `DEPLOY_SSH_PRIVATE_KEY`: deployment private key.
 - `DEPLOY_KNOWN_HOSTS`: pre-verified SSH host-key line(s); do not generate trust dynamically during deployment.
 
-The server-side Git checkout must independently have read-only access to this private repository. The workflow only runs from `main`, uses strict SSH host-key checking, serializes production rollouts, builds the application image, starts PostgreSQL, bootstraps the restricted `confighunter_app` role, creates and verifies a database backup, applies migrations with the admin URL, and then updates the server and worker. Dispatch it manually from GitHub Actions only after the VPS and Environment gate are ready, and tick the required `confirm_production` checkbox after verifying the target and backup.
+The workflow only runs from `main`, uses strict SSH host-key checking, serializes production rollouts, builds the application image, starts PostgreSQL, bootstraps the restricted `confighunter_app` role, creates and verifies a database backup, applies migrations with the admin URL, and then updates the server and worker. Dispatch it manually from GitHub Actions only after the VPS and Environment gate are ready, and tick the required `confirm_production` checkbox after verifying the target and backup.
 
 ## 4. Backup and apply migrations
 

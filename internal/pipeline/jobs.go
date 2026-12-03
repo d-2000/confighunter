@@ -163,7 +163,6 @@ func (q *Queue) Complete(ctx context.Context, job *Job, outcome, errorCode strin
 	return tx.Commit(ctx)
 }
 
-
 // RenewLease extends a job lease only while this worker still owns the
 // unexpired lease. A stale worker cannot resurrect a lease after expiry.
 func (q *Queue) RenewLease(ctx context.Context, job *Job) error {

@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -17,12 +18,16 @@ import (
 )
 
 type fixtureFetcher struct {
-	body   []byte
-	gotURL string
+	body    []byte
+	gotURL  string
+	fetchFn func(context.Context, string, string, int64) (collector.FetchResult, error)
 }
 
-func (f *fixtureFetcher) Fetch(_ context.Context, _ string, rawURL string, _ int64) (collector.FetchResult, error) {
+func (f *fixtureFetcher) Fetch(ctx context.Context, sourceID, rawURL string, maxBytes int64) (collector.FetchResult, error) {
 	f.gotURL = rawURL
+	if f.fetchFn != nil {
+		return f.fetchFn(ctx, sourceID, rawURL, maxBytes)
+	}
 	return collector.FetchResult{StatusCode: 200, ContentType: "text/plain; charset=utf-8", Body: f.body}, nil
 }
 
@@ -246,5 +251,262 @@ func TestQueueRetryTracksAttemptsAndEventuallySucceeds(t *testing.T) {
 	}
 	if status != "succeeded" || attempts != 2 || events != 2 {
 		t.Fatalf("job status/attempts/history = %s/%d/%d", status, attempts, events)
+	}
+}
+
+
+func TestQueueRenewLeaseExtendsOnlyCurrentLease(t *testing.T) {
+	db := integrationDB(t)
+	ctx := context.Background()
+	var sourceID string
+	if err := db.QueryRow(ctx, `INSERT INTO sources (source_type, canonical_url) VALUES ('web', 'https://feed.example.org/heartbeat') RETURNING id::text`).Scan(&sourceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnqueueSource(ctx, db, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	queue, err := NewQueue(db, "heartbeat-worker", 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := queue.Claim(ctx)
+	if err != nil || job == nil {
+		t.Fatalf("Claim() = %#v, %v", job, err)
+	}
+	var before time.Time
+	if err := db.QueryRow(ctx, `SELECT lease_until FROM jobs WHERE id=$1`, job.ID).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(15 * time.Millisecond)
+	if err := queue.RenewLease(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	var after time.Time
+	if err := db.QueryRow(ctx, `SELECT lease_until FROM jobs WHERE id=$1`, job.ID).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if !after.After(before) {
+		t.Fatalf("renewed lease %s is not later than original %s", after, before)
+	}
+	stale := *job
+	stale.LeaseToken = "00000000-0000-0000-0000-000000000001"
+	if err := queue.RenewLease(ctx, &stale); err == nil {
+		t.Fatal("expected renewal with stale token to fail")
+	}
+	if err := queue.Complete(ctx, job, "", "", time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestQueueReapsExpiredLeaseAndRejectsOldWorker(t *testing.T) {
+	db := integrationDB(t)
+	ctx := context.Background()
+	var sourceID string
+	if err := db.QueryRow(ctx, `INSERT INTO sources (source_type, canonical_url) VALUES ('web', 'https://feed.example.org/expired') RETURNING id::text`).Scan(&sourceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnqueueSource(ctx, db, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	oldQueue, err := NewQueue(db, "old-worker", 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldJob, err := oldQueue.Claim(ctx)
+	if err != nil || oldJob == nil {
+		t.Fatalf("old Claim() = %#v, %v", oldJob, err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE jobs SET lease_until = now() - interval '1 second' WHERE id=$1`, oldJob.ID); err != nil {
+		t.Fatal(err)
+	}
+	newQueue, err := NewQueue(db, "new-worker", 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newJob, err := newQueue.Claim(ctx)
+	if err != nil || newJob == nil {
+		t.Fatalf("new Claim() = %#v, %v", newJob, err)
+	}
+	if newJob.ID != oldJob.ID || newJob.Attempts != 2 {
+		t.Fatalf("reclaimed job = %s attempt %d; want same job attempt 2", newJob.ID, newJob.Attempts)
+	}
+	if err := oldQueue.Complete(ctx, oldJob, "", "", time.Millisecond); err == nil {
+		t.Fatal("old worker unexpectedly completed a reclaimed job")
+	}
+	var firstOutcome string
+	if err := db.QueryRow(ctx, `SELECT outcome FROM job_attempts WHERE job_id=$1 AND attempt_number=1`, oldJob.ID).Scan(&firstOutcome); err != nil {
+		t.Fatal(err)
+	}
+	if firstOutcome != "lease_expired" {
+		t.Fatalf("first attempt outcome = %q, want lease_expired", firstOutcome)
+	}
+	if err := newQueue.Complete(ctx, newJob, "", "", time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProcessorPersistsRejectedBodyWithoutReturningRetryableError(t *testing.T) {
+	db := integrationDB(t)
+	ctx := context.Background()
+	var sourceID string
+	if err := db.QueryRow(ctx, `INSERT INTO sources (source_type, canonical_url, status) VALUES ('web', 'https://feed.example.org/rejected', 'active') RETURNING id::text`).Scan(&sourceID); err != nil {
+		t.Fatal(err)
+	}
+	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("r", 32)))
+	envelope, err := NewEnvelope("rejection-test", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	processor := newProcessor(db, &fixtureFetcher{body: []byte("this page has no supported configs")}, envelope, 2<<20)
+	if err := processor.ProcessSource(ctx, sourceID); err != nil {
+		t.Fatalf("persisted rejection returned an error: %v", err)
+	}
+	var fetchStatus, errorCode string
+	var failures int
+	if err := db.QueryRow(ctx, `SELECT ss.fetch_status, ss.error_code, s.consecutive_failures
+		FROM source_snapshots ss JOIN sources s ON s.id=ss.source_id
+		WHERE ss.source_id=$1 ORDER BY ss.fetched_at DESC LIMIT 1`, sourceID).Scan(&fetchStatus, &errorCode, &failures); err != nil {
+		t.Fatal(err)
+	}
+	if fetchStatus != "rejected" || errorCode != "no_valid_configs" || failures != 1 {
+		t.Fatalf("rejection state = %s/%s failures=%d", fetchStatus, errorCode, failures)
+	}
+}
+
+func TestWorkerShutdownDrainsCurrentJobAndHeartbeatsLease(t *testing.T) {
+	db := integrationDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var sourceID string
+	if err := db.QueryRow(context.Background(), `INSERT INTO sources (source_type, canonical_url, status) VALUES ('web', 'https://feed.example.org/drain', 'active') RETURNING id::text`).Scan(&sourceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnqueueSource(context.Background(), db, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	fetcher := &fixtureFetcher{fetchFn: func(fetchCtx context.Context, _, _ string, _ int64) (collector.FetchResult, error) {
+		close(started)
+		select {
+		case <-release:
+			return collector.FetchResult{StatusCode: 200, ContentType: "text/plain", Body: []byte("vless://id@node.example.org:443")}, nil
+		case <-fetchCtx.Done():
+			return collector.FetchResult{}, fetchCtx.Err()
+		}
+	}}
+	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("d", 32)))
+	envelope, err := NewEnvelope("drain-test", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	processor := newProcessor(db, fetcher, envelope, 2<<20)
+	queue, err := NewQueue(db, "drain-worker", 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := NewWorker(queue, processor, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker.pollInterval = 5 * time.Millisecond
+	worker.heartbeatInterval = 10 * time.Millisecond
+	worker.shutdownGrace = 500 * time.Millisecond
+	runDone := make(chan error, 1)
+	go func() { runDone <- worker.Run(ctx) }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not start fetching")
+	}
+	var before time.Time
+	if err := db.QueryRow(context.Background(), `SELECT lease_until FROM jobs WHERE dedupe_key=$1`, "collect:"+sourceID).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(40 * time.Millisecond)
+	var after time.Time
+	if err := db.QueryRow(context.Background(), `SELECT lease_until FROM jobs WHERE dedupe_key=$1`, "collect:"+sourceID).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if !after.After(before) {
+		t.Fatalf("worker heartbeat did not extend lease: before=%s after=%s", before, after)
+	}
+	cancel()
+	close(release)
+	select {
+	case err := <-runDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Worker.Run() = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not exit after draining current job")
+	}
+	var status string
+	if err := db.QueryRow(context.Background(), `SELECT status FROM jobs WHERE dedupe_key=$1`, "collect:"+sourceID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "succeeded" {
+		t.Fatalf("drained job status = %q, want succeeded", status)
+	}
+}
+
+func TestWorkerShutdownDeadlineCancelsAndRetriesJob(t *testing.T) {
+	db := integrationDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var sourceID string
+	if err := db.QueryRow(context.Background(), `INSERT INTO sources (source_type, canonical_url, status) VALUES ('web', 'https://feed.example.org/drain-timeout', 'active') RETURNING id::text`).Scan(&sourceID); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnqueueSource(context.Background(), db, sourceID); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{})
+	fetcher := &fixtureFetcher{fetchFn: func(fetchCtx context.Context, _, _ string, _ int64) (collector.FetchResult, error) {
+		close(started)
+		<-fetchCtx.Done()
+		return collector.FetchResult{}, fetchCtx.Err()
+	}}
+	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("t", 32)))
+	envelope, err := NewEnvelope("drain-timeout-test", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	processor := newProcessor(db, fetcher, envelope, 2<<20)
+	queue, err := NewQueue(db, "timeout-worker", 15*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker, err := NewWorker(queue, processor, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker.pollInterval = 5 * time.Millisecond
+	worker.heartbeatInterval = 10 * time.Millisecond
+	worker.shutdownGrace = 40 * time.Millisecond
+	runDone := make(chan error, 1)
+	go func() { runDone <- worker.Run(ctx) }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not start fetching")
+	}
+	cancel()
+	select {
+	case err := <-runDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Worker.Run() = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not exit after shutdown deadline")
+	}
+	var status, errorCode, attemptOutcome string
+	if err := db.QueryRow(context.Background(), `SELECT j.status, j.last_error_code, a.outcome
+		FROM jobs j JOIN job_attempts a ON a.job_id=j.id AND a.attempt_number=1
+		WHERE j.dedupe_key=$1`, "collect:"+sourceID).Scan(&status, &errorCode, &attemptOutcome); err != nil {
+		t.Fatal(err)
+	}
+	if status != "queued" || errorCode != "shutdown_timeout" || attemptOutcome != "retryable_failure" {
+		t.Fatalf("shutdown result = %s/%s/%s; want queued/shutdown_timeout/retryable_failure", status, errorCode, attemptOutcome)
 	}
 }

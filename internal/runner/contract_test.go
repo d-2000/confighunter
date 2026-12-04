@@ -19,6 +19,13 @@ func (f *fakeExecutor) Execute(_ context.Context, plan Plan) (Result, error) {
 	return Result{Duration: 10 * time.Millisecond}, nil
 }
 
+type cancelExecutor struct{}
+
+func (cancelExecutor) Execute(ctx context.Context, _ Plan) (Result, error) {
+	<-ctx.Done()
+	return Result{}, ctx.Err()
+}
+
 func validPlan(t *testing.T) Plan {
 	t.Helper()
 	plan, err := NewPlan(EngineXray, []byte(`{"outbounds":[]}`), netip.MustParseAddr("1.1.1.1"), 443, DefaultLimits())
@@ -63,6 +70,13 @@ func TestServiceFailsClosedWithoutExecutor(t *testing.T) {
 	}
 }
 
+func TestServiceRejectsTypedNilExecutor(t *testing.T) {
+	var executor *fakeExecutor
+	if _, err := NewService(executor); !errors.Is(err, ErrSandboxUnavailable) {
+		t.Fatalf("NewService typed-nil error = %v", err)
+	}
+}
+
 func TestServicePassesValidatedPlanToExecutor(t *testing.T) {
 	executor := &fakeExecutor{}
 	service, err := NewService(executor)
@@ -75,5 +89,22 @@ func TestServicePassesValidatedPlanToExecutor(t *testing.T) {
 	}
 	if !executor.called || executor.plan.TargetIP.String() != "1.1.1.1" {
 		t.Fatal("validated execution plan was not passed to executor")
+	}
+}
+
+func TestServiceClassifiesParentCancellation(t *testing.T) {
+	service, err := NewService(cancelExecutor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	result, err := service.Run(ctx, validPlan(t))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run error = %v, want context.Canceled", err)
+	}
+	if result.ErrorCode != "execution_canceled" {
+		t.Fatalf("ErrorCode = %q, want execution_canceled", result.ErrorCode)
 	}
 }

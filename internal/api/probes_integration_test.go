@@ -118,6 +118,7 @@ func TestProbeAuthenticatedClaimAndResultLifecycle(t *testing.T) {
 	}
 }
 
+// Lease recovery must preserve attempt history and close exhausted runs.
 func TestProbeClaimRequeuesExpiredLeaseAndRecordsAttempts(t *testing.T) {
 	db := scoringIntegrationDB(t)
 	ctx := context.Background()

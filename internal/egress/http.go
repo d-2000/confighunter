@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -142,6 +143,10 @@ type grantResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+type revokeRequest struct {
+	Token string `json:"token"`
+}
+
 func NewHTTPHandler(registry *Registry, gateway *Gateway, authenticator *Authenticator) (http.Handler, error) {
 	if registry == nil || gateway == nil || gateway.Registry != registry || authenticator == nil {
 		return nil, errors.New("egress: registry, matching gateway, and authenticator are required")
@@ -204,6 +209,39 @@ func NewHTTPHandler(registry *Registry, gateway *Gateway, authenticator *Authent
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(grantResponse{Token: token, ExpiresAt: expires})
+	})
+	mux.HandleFunc("POST /v1/grants/revoke", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGrantRequestBytes))
+		if err != nil {
+			http.Error(w, "invalid request body", http.StatusBadRequest)
+			return
+		}
+		if err := authenticator.verify(r, body, time.Now()); err != nil {
+			status := http.StatusUnauthorized
+			if errors.Is(err, ErrReplay) || errors.Is(err, ErrNonceCapacity) {
+				status = http.StatusConflict
+			}
+			http.Error(w, "request authentication failed", status)
+			return
+		}
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder.DisallowUnknownFields()
+		var input revokeRequest
+		if err := decoder.Decode(&input); err != nil {
+			http.Error(w, "invalid revoke request", http.StatusBadRequest)
+			return
+		}
+		if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+			http.Error(w, "invalid revoke request", http.StatusBadRequest)
+			return
+		}
+		token, err := base64.RawURLEncoding.DecodeString(input.Token)
+		if err != nil || len(token) != tokenBytes {
+			http.Error(w, "invalid revoke request", http.StatusBadRequest)
+			return
+		}
+		registry.Revoke(input.Token)
+		w.WriteHeader(http.StatusNoContent)
 	})
 	return mux, nil
 }

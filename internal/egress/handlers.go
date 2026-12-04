@@ -13,7 +13,7 @@ func NewControlHandler(registry *Registry, gateway *Gateway, authenticator *Auth
 		return nil, err
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/grants" {
+		if r.Method != http.MethodPost || (r.URL.Path != "/v1/grants" && r.URL.Path != "/v1/grants/revoke") {
 			http.NotFound(w, r)
 			return
 		}

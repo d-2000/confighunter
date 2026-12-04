@@ -50,6 +50,7 @@ type grantEntry struct {
 	grant     Grant
 	active    int
 	remaining atomic.Int64
+	revoked   chan struct{}
 }
 
 type Registry struct {
@@ -85,7 +86,7 @@ func (r *Registry) Issue(grant Grant) (string, error) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	digest := sha256.Sum256([]byte(token))
-	entry := &grantEntry{grant: grant}
+	entry := &grantEntry{grant: grant, revoked: make(chan struct{})}
 	entry.remaining.Store(grant.MaxBytes)
 
 	r.mu.Lock()
@@ -112,7 +113,10 @@ func (r *Registry) Revoke(token string) {
 	}
 	digest := sha256.Sum256([]byte(token))
 	r.mu.Lock()
-	delete(r.grants, digest)
+	if entry := r.grants[digest]; entry != nil {
+		delete(r.grants, digest)
+		close(entry.revoked)
+	}
 	r.mu.Unlock()
 }
 
@@ -285,7 +289,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = client.SetDeadline(deadline)
 	_ = upstream.SetDeadline(deadline)
-	relay(rw.Reader, client, upstream, grant.entry)
+	relay(rw.Reader, client, upstream, grant.entry, grant.entry.revoked)
 }
 
 func parseTarget(hostport string) (netip.Addr, uint16, error) {
@@ -342,7 +346,7 @@ func (w budgetWriter) Write(p []byte) (int, error) {
 	}
 }
 
-func relay(clientReader *bufio.Reader, client, upstream net.Conn, entry *grantEntry) {
+func relay(clientReader *bufio.Reader, client, upstream net.Conn, entry *grantEntry, revoked <-chan struct{}) {
 	done := make(chan struct{}, 2)
 	go func() {
 		_, _ = io.Copy(budgetWriter{conn: upstream, entry: entry}, clientReader)
@@ -352,7 +356,10 @@ func relay(clientReader *bufio.Reader, client, upstream net.Conn, entry *grantEn
 		_, _ = io.Copy(budgetWriter{conn: client, entry: entry}, upstream)
 		done <- struct{}{}
 	}()
-	<-done
+	select {
+	case <-done:
+	case <-revoked:
+	}
 	_ = client.Close()
 	_ = upstream.Close()
 	<-done

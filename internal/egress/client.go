@@ -155,3 +155,37 @@ func (c *Client) IssueGrant(ctx context.Context, g GrantRequest) (GrantToken, er
 
 	return GrantToken{Token: out.Token, ExpiresAt: out.ExpiresAt}, nil
 }
+
+// RevokeGrant invalidates a previously issued bearer token. The token is sent
+// only in the authenticated request body and must never be logged or persisted.
+func (c *Client) RevokeGrant(ctx context.Context, token string) error {
+	if c == nil || c.http == nil || len(c.key) < 32 {
+		return ErrInvalidClient
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || len(decoded) != tokenBytes {
+		return ErrInvalidGrantRequest
+	}
+	body, err := json.Marshal(revokeRequest{Token: token})
+	if err != nil {
+		return ErrInvalidGrantRequest
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+"/v1/grants/revoke", bytes.NewReader(body))
+	if err != nil {
+		return ErrInvalidClient
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if err := SignRequest(req, body, c.key, c.now()); err != nil {
+		return ErrInvalidClient
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("egress: grant revocation request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxGrantResponseBytes))
+	if resp.StatusCode != http.StatusNoContent {
+		return ErrGrantRejected
+	}
+	return nil
+}

@@ -15,7 +15,7 @@ var (
 	ErrInvalidSource      = errors.New("discovery: invalid source")
 	ErrUnsupportedRefresh = errors.New("discovery: source type does not support collector refresh")
 	ErrInvalidSourceBatch = errors.New("discovery: invalid source batch")
-	ErrSourcePersistence = errors.New("discovery: source persistence failed")
+	ErrSourcePersistence  = errors.New("discovery: source persistence failed")
 )
 
 type SourceFilter struct {

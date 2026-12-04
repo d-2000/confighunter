@@ -28,8 +28,9 @@
 - [x] Initial sing-box outbound JSON parsing for VLESS, VMess, Trojan, Shadowsocks, Hysteria2, and TUIC.
 - [x] Initial Xray outbound JSON parsing for VLESS, VMess, Trojan, and Shadowsocks.
 - [x] Legacy Base64 Shadowsocks URI normalization.
+- [x] Canonicalization version 2 for normalized VMess, Xray, and sing-box identities.
 - [ ] Broader Xray/sing-box compatibility fixtures and additional subscription formats.
-- [ ] Canonicalization versioning policy and comprehensive regression corpus.
+- [ ] Comprehensive regression corpus and cross-version migration/deduplication review.
 
 ## P3.5 — Config Manager foundation
 - [x] Additive schema for display name, notes, tags, and private/curated/public visibility.

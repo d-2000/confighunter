@@ -18,6 +18,7 @@ import (
 	"github.com/d-2000/confighunter/internal/runner"
 	"github.com/d-2000/confighunter/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {

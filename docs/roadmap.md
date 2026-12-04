@@ -54,7 +54,11 @@
 - [ ] Concurrent bootstrap/login races, session expiry edge cases, and full security regression review.
 - [x] Reusable session authorization middleware with CSRF, same-origin and Fetch Metadata checks.
 - [x] Protected Config Manager read/update/import APIs with transactional audit events.
-- [ ] Source Manager APIs and additional admin operations.
+- [x] Protected Source Manager list/detail/create/update/status APIs with pagination, lifecycle validation, and transactional audit events.
+- [x] Read-only source batch preview and atomic batch registration APIs with duplicate/rejection reporting.
+- [x] Explicit, deduplicated refresh requests for GitHub/Web sources; Telegram and manual sources are rejected until their dedicated ingestion workflows exist.
+- [ ] Source Manager API PostgreSQL integration and HTTP authorization tests must pass in CI before merge.
+- [ ] Telegram Bot API ingestion for explicitly allowlisted channels.
 - [ ] Admin panel login/setup screens and recovery-code handling UX.
 
 ## P4 — Controlled testing

@@ -89,7 +89,6 @@ func TestCalculateConfigDoesNotInventMissingLatencyOrJitter(t *testing.T) {
 	}
 }
 
-
 func TestCalculateConfigPreservesNormalizedRegion(t *testing.T) {
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	got := CalculateConfig(ConfigInput{

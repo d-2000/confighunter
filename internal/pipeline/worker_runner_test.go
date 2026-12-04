@@ -108,7 +108,7 @@ func TestIsolatedBenchmarkJobUsesConfiguredPlanExecutorAndMetadataWriter(t *test
 	if err := worker.ConfigureIsolatedBenchmark(builder, writer); err != nil {
 		t.Fatal(err)
 	}
-	job := &Job{Type:    "benchmark_isolated", Payload: []byte(`{"config_id":"config-1","test_run_id":"run-1"}`)}
+	job := &Job{Type: "benchmark_isolated", Payload: []byte(`{"config_id":"config-1","test_run_id":"run-1"}`)}
 	if err := worker.handle(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}

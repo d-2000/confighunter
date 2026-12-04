@@ -11,7 +11,9 @@ var content embed.FS
 
 func Handler() http.Handler {
 	sub, err := fs.Sub(content, "static")
-	if err != nil { panic("adminui: embedded static assets unavailable") }
+	if err != nil {
+		panic("adminui: embedded static assets unavailable")
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

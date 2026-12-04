@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/d-2000/confighunter/internal/discovery"
 	"github.com/jackc/pgx/v5"
@@ -123,4 +122,3 @@ func (h SourceHandler) writeError(w http.ResponseWriter,err error,fallback strin
 	writeAuthError(w,http.StatusInternalServerError,fallback)
 }
 
-var _ = strconv.IntSize

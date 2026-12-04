@@ -44,9 +44,19 @@ func parseSingBoxJSON(body []byte) (ParseReport, bool, error) {
 			report.Rejected++
 			continue
 		}
-		protocol, ok := fields["type"].(string)
-		if !ok {
-			report.Rejected++
+		protocol, isSingBox := fields["type"].(string)
+		if !isSingBox {
+			config, ok := parseXrayOutbound(fields)
+			if !ok {
+				report.Rejected++
+				continue
+			}
+			if _, exists := seen[config.Fingerprint]; exists {
+				report.Duplicates++
+				continue
+			}
+			seen[config.Fingerprint] = struct{}{}
+			report.Configs = append(report.Configs, config)
 			continue
 		}
 		protocol = strings.ToLower(strings.TrimSpace(protocol))
@@ -99,6 +109,95 @@ func parseSingBoxJSON(body []byte) (ParseReport, bool, error) {
 		return report, true, errors.New("pipeline: sing-box JSON contains no supported valid outbounds")
 	}
 	return report, true, nil
+}
+
+// parseXrayOutbound validates and canonicalizes one Xray-core outbound. It
+// preserves transport/security settings while normalizing endpoint identity.
+func parseXrayOutbound(fields map[string]any) (ParsedConfig, bool) {
+	protocol, ok := fields["protocol"].(string)
+	if !ok {
+		return ParsedConfig{}, false
+	}
+	protocol = strings.ToLower(strings.TrimSpace(protocol))
+	if protocol != "vless" && protocol != "vmess" && protocol != "trojan" && protocol != "shadowsocks" {
+		return ParsedConfig{}, false
+	}
+	settings, ok := fields["settings"].(map[string]any)
+	if !ok {
+		return ParsedConfig{}, false
+	}
+	switch protocol {
+	case "vless", "vmess":
+		vnext, ok := settings["vnext"].([]any)
+		if !ok || len(vnext) == 0 {
+			return ParsedConfig{}, false
+		}
+		for _, rawServer := range vnext {
+			server, ok := rawServer.(map[string]any)
+			if !ok || !normalizeXrayEndpoint(server) {
+				return ParsedConfig{}, false
+			}
+			users, ok := server["users"].([]any)
+			if !ok || len(users) == 0 {
+				return ParsedConfig{}, false
+			}
+			for _, rawUser := range users {
+				user, ok := rawUser.(map[string]any)
+				if !ok {
+					return ParsedConfig{}, false
+				}
+				id, _ := user["id"].(string)
+				if strings.TrimSpace(id) == "" {
+					return ParsedConfig{}, false
+				}
+			}
+		}
+	case "trojan", "shadowsocks":
+		servers, ok := settings["servers"].([]any)
+		if !ok || len(servers) == 0 {
+			return ParsedConfig{}, false
+		}
+		for _, rawServer := range servers {
+			server, ok := rawServer.(map[string]any)
+			if !ok || !normalizeXrayEndpoint(server) {
+				return ParsedConfig{}, false
+			}
+			password, _ := server["password"].(string)
+			if strings.TrimSpace(password) == "" {
+				return ParsedConfig{}, false
+			}
+			if protocol == "shadowsocks" {
+				method, _ := server["method"].(string)
+				if strings.TrimSpace(method) == "" {
+					return ParsedConfig{}, false
+				}
+			}
+		}
+	}
+	delete(fields, "tag")
+	canonical, err := json.Marshal(fields)
+	if err != nil {
+		return ParsedConfig{}, false
+	}
+	sum := sha256.Sum256(canonical)
+	if protocol == "shadowsocks" {
+		protocol = "ss"
+	}
+	return ParsedConfig{Protocol: protocol, Canonical: canonical, Fingerprint: hex.EncodeToString(sum[:])}, true
+}
+
+func normalizeXrayEndpoint(server map[string]any) bool {
+	address, ok := server["address"].(string)
+	if !ok || !validConfigHost(address) {
+		return false
+	}
+	port, ok := configPort(server["port"])
+	if !ok {
+		return false
+	}
+	server["address"] = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(address), "."))
+	server["port"] = json.Number(strconv.Itoa(port))
+	return true
 }
 
 func validConfigHost(value string) bool {

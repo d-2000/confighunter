@@ -38,7 +38,8 @@
 - [x] Transactional manual-import service reusing the existing encryption envelope.
 - [x] Database-level duplicate reporting in import preview and import results.
 - [ ] Config list/detail/edit/status/metadata APIs.
-- [ ] Admin authentication and authorization before any management endpoint is exposed.
+- [x] Admin authentication schema and tested security primitives: Argon2id password hashes, RFC 6238 TOTP, recovery codes, opaque token digests, and TOTP replay counter.
+- [ ] First-admin bootstrap CLI, encrypted TOTP enrollment, login/session/CSRF HTTP flows, persistent rate limiting, and admin authorization middleware.
 - [ ] Bulk import preview/confirmation UI and audit integration.
 
 ## P4 — Controlled testing

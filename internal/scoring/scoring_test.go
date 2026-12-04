@@ -88,3 +88,28 @@ func TestCalculateConfigDoesNotInventMissingLatencyOrJitter(t *testing.T) {
 		t.Fatalf("jitter score should be absent without repeated samples: %#v", got.Components)
 	}
 }
+
+
+func TestCalculateConfigPreservesNormalizedRegion(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	got := CalculateConfig(ConfigInput{
+		ConfigID: "cfg", Region: " Iran-VPS ", Observations: 3,
+		Reliability: 80, LastMeasuredAt: now,
+	}, now)
+	if got.Region != "iran-vps" {
+		t.Fatalf("region = %q, want iran-vps", got.Region)
+	}
+	if got.Status != "scored" {
+		t.Fatalf("expected enough observations to score, got %#v", got)
+	}
+}
+
+func TestCalculateConfigDefaultsMissingRegionToGlobal(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	got := CalculateConfig(ConfigInput{
+		ConfigID: "cfg", Observations: 3, Reliability: 80, LastMeasuredAt: now,
+	}, now)
+	if got.Region != "global" {
+		t.Fatalf("region = %q, want global", got.Region)
+	}
+}

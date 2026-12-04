@@ -11,14 +11,14 @@ import (
 )
 
 type Source struct {
-	ID string `json:"id"`
-	Type SourceType `json:"type"`
-	URL string `json:"url"`
-	Name string `json:"name"`
-	Description string `json:"description"`
-	Status string `json:"status"`
-	DiscoveredBy string `json:"discovered_by"`
-	PollingIntervalSeconds int `json:"polling_interval_seconds"`
+	ID                     string     `json:"id"`
+	Type                   SourceType `json:"type"`
+	URL                    string     `json:"url"`
+	Name                   string     `json:"name"`
+	Description            string     `json:"description"`
+	Status                 string     `json:"status"`
+	DiscoveredBy           string     `json:"discovered_by"`
+	PollingIntervalSeconds int        `json:"polling_interval_seconds"`
 }
 
 type SourceRepository struct {

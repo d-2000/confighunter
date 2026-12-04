@@ -123,7 +123,7 @@ func TestIsolatedBenchmarkJobUsesConfiguredPlanExecutorAndMetadataWriter(t *test
 func TestIsolatedBenchmarkJobFailsClosedWithoutDependencies(t *testing.T) {
 	worker := &Worker{}
 	err := worker.handle(context.Background(), &Job{
-		Type: "benchmark_isolated",
+		Type:    "benchmark_isolated",
 		Payload: []byte(`{"config_id":"config-1","test_run_id":"run-1"}`),
 	})
 	var permanent *permanentJobError

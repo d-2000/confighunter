@@ -234,3 +234,41 @@ func TestBrokerRejectsInvalidRuntimeHandleAndFailsClosed(t *testing.T) {
 		t.Fatal("invalid runtime handle was used for execution or cleanup")
 	}
 }
+
+type panicTerminateRuntime struct { *fakeSandboxRuntime }
+
+func (p *panicTerminateRuntime) Terminate(context.Context, SandboxHandle) error {
+	p.terminateCalls++
+	panic("runtime panic with sensitive data")
+}
+
+func TestBrokerCleansPartialCreateWhenHandleIsReturned(t *testing.T) {
+	runtime := &fakeSandboxRuntime{
+		handle: SandboxHandle{ID: "partial-sandbox"},
+		createErr: errors.New("create returned after partial allocation"),
+	}
+	broker := newFakeBroker(t, runtime)
+	_, err := broker.ExecuteWithGrant(context.Background(), validPlan(t), validGrantToken())
+	if !errors.Is(err, ErrSandboxCreate) {
+		t.Fatalf("error=%v", err)
+	}
+	if runtime.terminateCalls != 1 || runtime.removeCalls != 1 || broker.State() != BrokerReady {
+		t.Fatalf("terminate=%d remove=%d state=%s", runtime.terminateCalls, runtime.removeCalls, broker.State())
+	}
+}
+
+func TestBrokerAttemptsRemoveAfterTerminatePanics(t *testing.T) {
+	base := &fakeSandboxRuntime{handle: SandboxHandle{ID: "sandbox-123"}}
+	runtime := &panicTerminateRuntime{fakeSandboxRuntime: base}
+	broker := newFakeBroker(t, runtime)
+	result, err := broker.ExecuteWithGrant(context.Background(), validPlan(t), validGrantToken())
+	if !errors.Is(err, ErrSandboxCleanup) || result.ErrorCode != "sandbox_cleanup_failed" {
+		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	if base.removeCalls != 1 || broker.State() != BrokerUnhealthy {
+		t.Fatalf("remove calls=%d state=%s", base.removeCalls, broker.State())
+	}
+	if err.Error() == "runtime panic with sensitive data" {
+		t.Fatal("runtime panic leaked")
+	}
+}

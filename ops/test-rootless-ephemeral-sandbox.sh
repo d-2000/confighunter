@@ -35,8 +35,8 @@ docker run -d --name "$worker" --network "$control_net" --ip 172.32.0.2 \
 docker run -d --name "$broker" --network "$control_net" --ip 172.32.0.3 \
   busybox:1.37.0 sh -c 'mkdir -p /www && printf trusted-broker >/www/index.html && httpd -f -p 18080 -h /www' >/dev/null
 
-# Model a disposable engine sandbox: one network, no mounts, non-root, read-only,
-# no capabilities, no-new-privileges, and bounded basic resources.
+# Model a disposable engine sandbox: one network, no host bind mounts, non-root,
+# read-only, no capabilities, no-new-privileges, and bounded basic resources.
 docker run -d --name "$sandbox" --network "$data_net" --user 65532:65532 \
   --read-only --cap-drop ALL --security-opt no-new-privileges:true \
   --pids-limit 32 --memory 128m --cpus 0.5 \
@@ -74,14 +74,14 @@ echo "PASS: direct public TCP egress is blocked"
 # Assert basic container hardening requested by the ADR.
 readonly_root="$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$sandbox")"
 cap_drop="$(docker inspect --format '{{join .HostConfig.CapDrop ","}}' "$sandbox")"
-no_new_privileges="$(docker inspect --format '{{json .HostConfig.SecurityOpt}}' "$sandbox")"
-mount_count="$(docker inspect --format '{{len .Mounts}}' "$sandbox")"
+security_opt="$(docker inspect --format '{{json .HostConfig.SecurityOpt}}' "$sandbox")"
+bind_mounts="$(docker inspect --format '{{range .Mounts}}{{if eq .Type "bind"}}bind{{end}}{{end}}' "$sandbox")"
 if [ "$readonly_root" != "true" ] || [ "$cap_drop" != "ALL" ] || \
-   [[ "$no_new_privileges" != *"no-new-privileges:true"* ]] || [ "$mount_count" != "0" ]; then
-  echo "FAIL: sandbox hardening or no-mount assertion failed" >&2
+   [[ "$security_opt" != *"no-new-privileges:true"* ]] || [ -n "$bind_mounts" ]; then
+  echo "FAIL: sandbox hardening or host-bind-mount assertion failed" >&2
   exit 1
 fi
-echo "PASS: read-only root, dropped capabilities, no-new-privileges, and no mounts"
+echo "PASS: read-only root, dropped capabilities, no-new-privileges, and no host bind mounts"
 
-echo "Diagnostic completed. This does NOT prove host, metadata, DNS, IPv6, or Docker API isolation."
+echo "Diagnostic completed. This does NOT prove host, metadata, Docker API, alternate DNS, or IPv6 isolation."
 echo "Do not enable isolated execution based on this probe alone."

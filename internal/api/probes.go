@@ -11,7 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
+	"io"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -80,19 +80,32 @@ func (h ProbeHandler) create(w http.ResponseWriter, r *http.Request) {
 	token := "chp_" + base64.RawURLEncoding.EncodeToString(tokenBytes)
 	clear(tokenBytes)
 	digest := sha256.Sum256([]byte(token))
+	session, ok := AdminSessionFromContext(r.Context())
+	if !ok {
+		writeAuthError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	tx, err := h.DB.Begin(r.Context())
+	if err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe could not be registered")
+		return
+	}
+	defer tx.Rollback(r.Context())
 	var id string
-	err := h.DB.QueryRow(r.Context(), `INSERT INTO probes(name,region,provider,asn,credential_hash,status)
+	err = tx.QueryRow(r.Context(), `INSERT INTO probes(name,region,provider,asn,credential_hash,status)
 		VALUES($1,$2,NULLIF($3,''),NULLIF($4,''),$5,'pending') RETURNING id::text`,
 		input.Name, input.Region, input.Provider, input.ASN, hex.EncodeToString(digest[:])).Scan(&id)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe could not be registered")
 		return
 	}
-	if session, ok := AdminSessionFromContext(r.Context()); ok {
-		if _, err := h.DB.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'probe.created',jsonb_build_object('probe_id',$2,'region',$3))", session.Username, id, input.Region); err != nil {
-			writeAuthError(w, http.StatusInternalServerError, "probe registration audit failed")
-			return
-		}
+	if _, err := tx.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'probe.created',jsonb_build_object('probe_id',$2,'region',$3))", session.Username, id, input.Region); err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe registration audit failed")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe registration could not be confirmed")
+		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "name": input.Name, "region": input.Region, "token": token})
@@ -133,7 +146,18 @@ func (h ProbeHandler) revoke(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusServiceUnavailable, "probe manager is unavailable")
 		return
 	}
-	tag, err := h.DB.Exec(r.Context(), "UPDATE probes SET status='disabled' WHERE id=$1::uuid AND status<>'disabled'", r.PathValue("id"))
+	session, ok := AdminSessionFromContext(r.Context())
+	if !ok {
+		writeAuthError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	tx, err := h.DB.Begin(r.Context())
+	if err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe could not be revoked")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	tag, err := tx.Exec(r.Context(), "UPDATE probes SET status='disabled' WHERE id=$1::uuid AND status<>'disabled'", r.PathValue("id"))
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe could not be revoked")
 		return
@@ -142,8 +166,13 @@ func (h ProbeHandler) revoke(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusNotFound, "probe not found")
 		return
 	}
-	if session, ok := AdminSessionFromContext(r.Context()); ok {
-		_, _ = h.DB.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'probe.revoked',jsonb_build_object('probe_id',$2))", session.Username, r.PathValue("id"))
+	if _, err := tx.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'probe.revoked',jsonb_build_object('probe_id',$2))", session.Username, r.PathValue("id")); err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe revocation audit failed")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe revocation could not be confirmed")
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -287,22 +316,26 @@ func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {
 	if input.Status == "success" {
 		status = "success"
 	}
-	_, err = tx.Exec(r.Context(), `INSERT INTO test_results(run_id,config_id,stage,status,latency_ms,error_code)
-		VALUES($1::uuid,$2::uuid,'tcp_connect',$3,$4,NULLIF($5,''))`,
-		runID, configID, status, input.LatencyMS, input.ErrorCode)
+	reliability := 0.0
+	if input.Status == "success" {
+		reliability = 100
+	}
+	_, err = tx.Exec(r.Context(), `INSERT INTO test_results(run_id,config_id,stage,status,latency_ms,error_code,sample_count,success_count,reliability_pct)
+		VALUES($1::uuid,$2::uuid,'tcp_connect',$3,$4,NULLIF($5,''),1,$6,$7)`,
+		runID, configID, status, input.LatencyMS, input.ErrorCode, boolInt(input.Status == "success"), reliability)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe result could not be saved")
 		return
 	}
-	_, err = tx.Exec(r.Context(), "UPDATE test_runs SET status='succeeded',finished_at=now() WHERE id=$1::uuid AND probe_id=$2::uuid", runID, id)
-	if err != nil {
-		writeAuthError(w, http.StatusInternalServerError, "probe run could not be completed")
+	tag, err := tx.Exec(r.Context(), "UPDATE test_runs SET status=$1,finished_at=now(),error_code=NULLIF($2,'') WHERE id=$3::uuid AND probe_id=$4::uuid AND config_id=$5::uuid AND status='running'", map[bool]string{true:"succeeded",false:"failed"}[input.Status=="success"], input.ErrorCode, runID, id, configID)
+	if err != nil || tag.RowsAffected() != 1 {
+		writeAuthError(w, http.StatusConflict, "probe run is not assigned to this active job")
 		return
 	}
-	_, err = tx.Exec(r.Context(), `UPDATE jobs SET status='succeeded',completed_at=now(),lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=now()
-		WHERE id=$1::uuid AND status='running' AND lease_token=$2::uuid`, r.PathValue("id"), strings.TrimSpace(r.Header.Get("X-Probe-Lease")))
-	if err != nil {
-		writeAuthError(w, http.StatusInternalServerError, "probe job could not be completed")
+	tag, err = tx.Exec(r.Context(), `UPDATE jobs SET status='succeeded',completed_at=now(),lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=now()
+		WHERE id=$1::uuid AND status='running' AND lease_token=$2::uuid AND lease_until>now()`, r.PathValue("id"), strings.TrimSpace(r.Header.Get("X-Probe-Lease")))
+	if err != nil || tag.RowsAffected() != 1 {
+		writeAuthError(w, http.StatusConflict, "probe job lease expired before completion")
 		return
 	}
 	_, err = tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,'succeeded',$2,jsonb_build_object('region',$3))", r.PathValue("id"), "probe:"+id, region)
@@ -338,11 +371,16 @@ func decodeProbeJSON(w http.ResponseWriter, r *http.Request, target any, max int
 		return false
 	}
 	var extra any
-	if err := decoder.Decode(&extra); err == nil {
-		writeAuthError(w, http.StatusBadRequest, "multiple JSON values are not allowed")
+	if err := decoder.Decode(&extra); err != io.EOF {
+		writeAuthError(w, http.StatusBadRequest, "request must contain exactly one JSON value")
 		return false
 	}
 	return true
 }
 
-var _ = time.Second
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}

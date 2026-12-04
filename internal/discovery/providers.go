@@ -15,9 +15,19 @@ type BatchProvider interface {
 	DiscoverBatch(Context) (Result, error)
 }
 
-type GitHubProvider struct{}
+type GitHubProvider struct {
+	search *GitHubSearchProvider
+}
 
 func NewGitHubProvider() *GitHubProvider { return &GitHubProvider{} }
+
+func NewGitHubProviderWithAPI(api GitHubAPI) (*GitHubProvider, error) {
+	search, err := NewGitHubSearchProvider(api)
+	if err != nil {
+		return nil, err
+	}
+	return &GitHubProvider{search: search}, nil
+}
 func (*GitHubProvider) Type() SourceType { return SourceGitHub }
 
 func (p *GitHubProvider) Discover(ctx Context) ([]Candidate, error) {
@@ -26,7 +36,24 @@ func (p *GitHubProvider) Discover(ctx Context) ([]Candidate, error) {
 }
 
 func (p *GitHubProvider) DiscoverBatch(ctx Context) (Result, error) {
-	return discoverLines(ctx, SourceGitHub, normalizeGitHubFileURL)
+	if isGitHubURLBatch(ctx.Query) {
+		return discoverLines(ctx, SourceGitHub, normalizeGitHubFileURL)
+	}
+	if p != nil && p.search != nil {
+		return p.search.DiscoverBatch(ctx)
+	}
+	return Result{}, errors.New("discovery: GitHub search is not configured; provide explicit GitHub file URLs")
+}
+
+func isGitHubURLBatch(input string) bool {
+	for _, line := range strings.Split(input, "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		return strings.HasPrefix(strings.ToLower(line), "https://")
+	}
+	return false
 }
 
 type WebProvider struct{}

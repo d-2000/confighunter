@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -41,6 +42,7 @@ type SourceScore struct {
 
 type ConfigInput struct {
 	ConfigID       string
+	Region         string
 	Observations   int
 	MedianLatency  float64
 	AverageJitter  float64
@@ -60,7 +62,7 @@ type SourceInput struct {
 
 func CalculateConfig(in ConfigInput, now time.Time) ConfigScore {
 	out := ConfigScore{
-		ConfigID: in.ConfigID, Region: "global", Status: "insufficient_data",
+		ConfigID: in.ConfigID, Region: normalizedRegion(in.Region), Status: "insufficient_data",
 		Observations: in.Observations, CalculatedAt: now.UTC(),
 		Components: map[string]any{
 			"measurement_scope": "tcp_connect",
@@ -156,7 +158,7 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		return fmt.Errorf("scoring: retire config scores: %w", err)
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT c.id::text, count(r.id)::int,
+		SELECT c.id::text, COALESCE(tr.region, 'global'), count(r.id)::int,
 			percentile_cont(0.5) WITHIN GROUP (ORDER BY r.latency_ms)::float8,
 			COALESCE(avg(r.jitter_ms) FILTER (WHERE r.success_count > 1), 0)::float8,
 			count(r.latency_ms) > 0,
@@ -167,7 +169,8 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		LEFT JOIN test_results r ON r.config_id=c.id
 			AND r.stage='tcp_connect' AND r.sample_count > 0
 			AND r.measured_at >= now() - interval '30 days'
-		GROUP BY c.id ORDER BY c.id`)
+		LEFT JOIN test_runs tr ON tr.id=r.run_id
+		GROUP BY c.id, COALESCE(tr.region, 'global') ORDER BY c.id, COALESCE(tr.region, 'global')`)
 	if err != nil {
 		return fmt.Errorf("scoring: query config observations: %w", err)
 	}
@@ -176,7 +179,7 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		var in ConfigInput
 		var last pgtype.Timestamptz
 		var median pgtype.Float8
-		if err := rows.Scan(&in.ConfigID, &in.Observations, &median, &in.AverageJitter, &in.HasLatency, &in.HasJitter, &in.Reliability, &last); err != nil {
+		if err := rows.Scan(&in.ConfigID, &in.Region, &in.Observations, &median, &in.AverageJitter, &in.HasLatency, &in.HasJitter, &in.Reliability, &last); err != nil {
 			rows.Close()
 			return fmt.Errorf("scoring: scan config observations: %w", err)
 		}
@@ -249,6 +252,14 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		return fmt.Errorf("scoring: commit: %w", err)
 	}
 	return nil
+}
+
+func normalizedRegion(region string) string {
+	region = strings.ToLower(strings.TrimSpace(region))
+	if region == "" {
+		return "global"
+	}
+	return region
 }
 
 func clamp(value, min, max float64) float64 {

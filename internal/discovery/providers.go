@@ -31,7 +31,7 @@ func (p *GitHubProvider) DiscoverBatch(ctx Context) (Result, error) {
 
 type WebProvider struct{}
 
-func NewWebProvider() *WebProvider { return &WebProvider{} }
+func NewWebProvider() *WebProvider    { return &WebProvider{} }
 func (*WebProvider) Type() SourceType { return SourceWeb }
 
 func (p *WebProvider) Discover(ctx Context) ([]Candidate, error) {

@@ -1,8 +1,8 @@
 package auth
 
 import (
-	"testing"
 	"bytes"
+	"testing"
 	"time"
 )
 

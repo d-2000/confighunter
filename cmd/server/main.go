@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/d-2000/confighunter/internal/api"
-	"github.com/d-2000/confighunter/internal/pipeline"
-	"github.com/d-2000/confighunter/internal/config"
 	"github.com/d-2000/confighunter/internal/auth"
+	"github.com/d-2000/confighunter/internal/config"
 	"github.com/d-2000/confighunter/internal/logging"
+	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/d-2000/confighunter/internal/storage"
 )
 

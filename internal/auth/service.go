@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/d-2000/confighunter/internal/pipeline"
 )
 
 var (
@@ -227,7 +227,9 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 	}
 	passwordOK, err := VerifyPassword(passwordHash, password)
 	if err != nil || !passwordOK || !enabled {
-		_ = s.recordLoginFailure(ctx, identifiers)
+		if recordErr := s.recordLoginFailure(ctx, identifiers); recordErr != nil {
+			return LoginResult{}, fmt.Errorf("auth: record failed login: %w", recordErr)
+		}
 		return LoginResult{}, ErrUnauthenticated
 	}
 	secret, err := s.envelope.OpenWithKeyID(keyID, ciphertext, []byte(adminID))

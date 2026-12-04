@@ -73,7 +73,8 @@
 - [ ] Wire worker-to-gateway grant delivery into benchmark jobs.
 - [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
 - [x] Add a fail-closed runner control HTTP handler and private `cmd/runner` entrypoint; execution remains disabled without a sandbox executor.
-- [ ] Wire the runner control service into Compose and the worker lifecycle; enforce live one-run/one-grant validation.
+- [x] Add the fail-closed runner service to Compose on dedicated internal runner-control and egress-data networks; keep it detached from the default/database/control networks.
+- [ ] Attach the worker to runner-control and wire grant coordination plus runner client into benchmark lifecycle; enforce live one-run/one-grant validation.
 - [ ] Implement runner process lifecycle supervisor and generated Xray/sing-box configuration.
 - [ ] Add rootless-network non-bypass tests on a disposable host before enabling engine execution.
 - [x] Basic TCP endpoint reachability and latency measurement from the external control-plane worker.

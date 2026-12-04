@@ -309,7 +309,7 @@ func pinGeneratedEngineTarget(engine runner.Engine, raw []byte, host, ip string)
 // RecordIsolatedResult persists only bounded, non-secret benchmark metadata.
 // Replacing the stage row makes retries idempotent.
 func (s *IsolatedBenchmarkStore) RecordIsolatedResult(ctx context.Context, runID, configID string, result runner.Result, runErr error) error {
-	if s == nil || s.db == nil || !validIsolatedUUID(runID) || !validUUID(configID) {
+	if s == nil || s.db == nil || !validIsolatedUUID(runID) || !validIsolatedUUID(configID) {
 		return errors.New("pipeline: invalid isolated benchmark result identity")
 	}
 	status, code := "success", ""

@@ -8,6 +8,8 @@ import (
 
 // BatchProvider converts bounded text input into source candidates. Providers
 // are deliberately pure: they do not fetch remote content or access the DB.
+const maxSourceBatchBytes = 256 << 10
+
 type BatchProvider interface {
 	Type() SourceType
 	DiscoverBatch(Context) (Result, error)
@@ -44,6 +46,9 @@ func (p *WebProvider) DiscoverBatch(ctx Context) (Result, error) {
 }
 
 func discoverLines(ctx Context, sourceType SourceType, transform func(string) (string, string, error)) (Result, error) {
+	if len(ctx.Query) > maxSourceBatchBytes {
+		return Result{}, errors.New("discovery: source batch exceeds byte limit")
+	}
 	if ctx.Limit < 1 || ctx.Limit > 1000 {
 		ctx.Limit = 100
 	}
@@ -52,6 +57,10 @@ func discoverLines(ctx Context, sourceType SourceType, transform func(string) (s
 	for _, raw := range strings.Split(ctx.Query, "\n") {
 		raw = strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
 		if raw == "" || strings.HasPrefix(raw, "#") {
+			continue
+		}
+		if len(raw) > 2048 {
+			result.Rejected++
 			continue
 		}
 		if len(result.Candidates)+result.Rejected+result.Duplicates >= ctx.Limit {

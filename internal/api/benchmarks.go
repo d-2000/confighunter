@@ -95,7 +95,7 @@ func (h BenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 	}
 	payload, _ := json.Marshal(map[string]string{"config_id": configID, "test_run_id": runID})
 	err = tx.QueryRow(r.Context(), `INSERT INTO jobs(job_type,status,payload,queue_name,priority,max_attempts,dedupe_key)
-		VALUES('benchmark_tcp','queued',$1,'benchmark',5,2,$2) RETURNING id::text`,
+		VALUES('benchmark_tcp','queued',$1,'benchmark',0,2,$2) RETURNING id::text`,
 		payload, "benchmark:"+configID+":quick").Scan(&jobID)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark job could not be queued")

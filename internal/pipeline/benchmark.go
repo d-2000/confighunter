@@ -62,18 +62,27 @@ func (p TCPProbe) Measure(parent context.Context, host string, port int) (time.D
 			return 0, "destination_rejected"
 		}
 	}
-		dialer := p.Dialer
-	if dialer == nil { dialer = &net.Dialer{Timeout: timeout} }
+	dialer := p.Dialer
+	if dialer == nil {
+		dialer = &net.Dialer{Timeout: timeout}
+	}
 	started := time.Now()
 	var lastErr error
 	for _, addr := range addresses {
 		target := net.JoinHostPort(addr.Unmap().String(), strconv.Itoa(port))
 		conn, err := dialer.DialContext(ctx, "tcp", target)
-		if err == nil { _ = conn.Close(); return time.Since(started), "" }
+		if err == nil {
+			_ = conn.Close()
+			return time.Since(started), ""
+		}
 		lastErr = err
-		if ctx.Err() != nil { break }
+		if ctx.Err() != nil {
+			break
+		}
 	}
-	if errors.Is(lastErr, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) { return 0, "tcp_timeout" }
+	if errors.Is(lastErr, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return 0, "tcp_timeout"
+	}
 	return 0, "tcp_connect_failed"
 }
 
@@ -149,14 +158,20 @@ func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID
 
 func (p *Processor) failBenchmarkRun(ctx context.Context, testRunID, configID, code string) error {
 	tx, err := p.db.Begin(ctx)
-	if err != nil { return fmt.Errorf("pipeline: begin failed benchmark persistence: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: begin failed benchmark persistence: %w", err)
+	}
 	defer tx.Rollback(ctx)
 	_, err = tx.Exec(ctx, `INSERT INTO test_results(run_id,config_id,stage,status,error_code)
 		SELECT $1::uuid,id,'tcp_connect','failed',$3 FROM configs WHERE id=$2::uuid`, testRunID, configID, code)
-	if err != nil { return fmt.Errorf("pipeline: persist failed benchmark result: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: persist failed benchmark result: %w", err)
+	}
 	_, err = tx.Exec(ctx, `UPDATE test_runs SET status='failed',started_at=COALESCE(started_at,now()),finished_at=now(),error_code=$2
 		WHERE id=$1::uuid AND status IN ('queued','running')`, testRunID, code)
-	if err != nil { return fmt.Errorf("pipeline: mark benchmark run failed: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: mark benchmark run failed: %w", err)
+	}
 	return tx.Commit(ctx)
 }
 

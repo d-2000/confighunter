@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/d-2000/confighunter/internal/collector"
-	"github.com/d-2000/confighunter/internal/egress"
 	"github.com/d-2000/confighunter/internal/config"
+	"github.com/d-2000/confighunter/internal/egress"
 	"github.com/d-2000/confighunter/internal/logging"
 	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/d-2000/confighunter/internal/runner"

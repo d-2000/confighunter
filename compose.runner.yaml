@@ -1,0 +1,6 @@
+services:
+  worker:
+    environment:
+      RUNNER_CONTROL_ENABLED: "true"
+    volumes:
+      - ${EGRESS_HMAC_KEY_HOST_PATH:-/home/deploy/.config/confighunter/secrets/egress-hmac.key}:/run/secrets/egress-hmac.key:ro

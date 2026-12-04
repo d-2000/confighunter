@@ -49,12 +49,6 @@ func (f *fakeGrantedExecutor) ExecuteWithGrant(_ context.Context, plan Plan, tok
 	return Result{Duration: 12 * time.Millisecond}, f.err
 }
 
-type grantExecutorFunc func(context.Context, Plan, string) (Result, error)
-
-func (f grantExecutorFunc) ExecuteWithGrant(ctx context.Context, plan Plan, token string) (Result, error) {
-	return f(ctx, plan, token)
-}
-
 func validGrantToken() string {
 	return base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 }

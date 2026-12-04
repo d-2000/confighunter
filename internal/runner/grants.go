@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"net/netip"
 	"time"
 
 	"github.com/d-2000/confighunter/internal/egress"

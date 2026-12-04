@@ -39,7 +39,7 @@ func main() {
 	defer db.Close()
 
 	mux := http.NewServeMux()
-	mux.Handle("GET /{$}", adminui.Handler())
+	mux.Handle("/", adminui.Handler())
 	(api.HealthHandler{DB: db, Version: cfg.AppVersion}).Register(mux)
 	telegramHandler := api.TelegramHandler{DB: db, Secret: os.Getenv("TELEGRAM_WEBHOOK_SECRET")}
 	telegramHandler.RegisterPublic(mux)

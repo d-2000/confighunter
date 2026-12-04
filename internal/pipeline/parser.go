@@ -205,9 +205,11 @@ func parseVMessJSON(encoded string) (ParsedConfig, bool) {
 		port = value.String()
 	}
 	n, err := strconv.Atoi(port)
-	if strings.TrimSpace(address) == "" || strings.TrimSpace(id) == "" || err != nil || n < 1 || n > 65535 {
+	if !validConfigHost(address) || strings.TrimSpace(id) == "" || err != nil || n < 1 || n > 65535 {
 		return ParsedConfig{}, false
 	}
+	fields["add"] = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(address), "."))
+	fields["port"] = json.Number(strconv.Itoa(n))
 	delete(fields, "ps")
 	delete(fields, "remark")
 	canonical, err := json.Marshal(fields)

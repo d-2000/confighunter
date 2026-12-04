@@ -70,6 +70,24 @@ func (h ProbeTaskHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusInternalServerError, "probe unavailable")
 		return
 	}
+
+	// Only approved configs may enter the benchmark stage. Lock the config row
+	// so its approval state cannot change before the task is committed.
+	var configStatus string
+	err = tx.QueryRow(r.Context(), "SELECT status FROM configs WHERE id=$1::uuid FOR SHARE", in.ConfigID).Scan(&configStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeAuthError(w, http.StatusNotFound, "config not found")
+		return
+	}
+	if err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "config unavailable")
+		return
+	}
+	if configStatus != "verified" {
+		writeAuthError(w, http.StatusConflict, "config must be approved before benchmarking")
+		return
+	}
+
 	var cipher []byte
 	var keyID string
 	err = tx.QueryRow(r.Context(), "SELECT encrypted_payload,encryption_key_id FROM config_versions WHERE config_id=$1::uuid ORDER BY created_at DESC,id DESC LIMIT 1", in.ConfigID).Scan(&cipher, &keyID)
@@ -90,6 +108,10 @@ func (h ProbeTaskHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 	clear(plain)
 	if err != nil {
 		writeAuthError(w, http.StatusUnprocessableEntity, "config endpoint is unsupported")
+		return
+	}
+	if !pipeline.ValidateBenchmarkTarget(host, port) {
+		writeAuthError(w, http.StatusUnprocessableEntity, "config endpoint is invalid")
 		return
 	}
 	var runID, jobID string

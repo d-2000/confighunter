@@ -137,7 +137,7 @@ func TestBrokerCleansSandboxAfterWaitFailure(t *testing.T) {
 
 func TestBrokerLatchesUnhealthyOnCleanupFailureAndBlocksNextRun(t *testing.T) {
 	runtime := &fakeSandboxRuntime{
-		handle:  SandboxHandle{ID: "sandbox-123"},
+		handle:    SandboxHandle{ID: "sandbox-123"},
 		removeErr: errors.New("runtime remove failed"),
 	}
 	broker := newFakeBroker(t, runtime)
@@ -172,7 +172,7 @@ func TestBrokerLatchesUnhealthyWhenCreateFailsWithoutHandle(t *testing.T) {
 
 func TestBrokerCleansAfterCancellation(t *testing.T) {
 	runtime := &fakeSandboxRuntime{
-		handle:  SandboxHandle{ID: "sandbox-123"},
+		handle:      SandboxHandle{ID: "sandbox-123"},
 		waitStarted: make(chan struct{}),
 	}
 	broker := newFakeBroker(t, runtime)

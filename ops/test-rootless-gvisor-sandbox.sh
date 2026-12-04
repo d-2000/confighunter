@@ -53,7 +53,7 @@ docker run -d --name "$sandbox" --runtime="$runtime" --network "$data_net" \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=8m \
   busybox:1.37.0 sleep 300 >/dev/null
 
-attached="$(docker inspect --format '{{range $name, $value := .NetworkSettings.Networks}}{{$name}}{{"\\n"}}{{end}}' "$sandbox" | sed '/^$/d')"
+attached="$(docker inspect --format '{{range $name, $value := .NetworkSettings.Networks}}{{$name}} {{end}}' "$sandbox" | xargs)"
 if [ "$attached" != "$data_net" ]; then
   echo "FAIL: sandbox network attachments are not limited to egress-data: $attached" >&2
   exit 1

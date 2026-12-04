@@ -74,7 +74,7 @@
 - [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
 - [x] Add a fail-closed runner control HTTP handler and private `cmd/runner` entrypoint; execution remains disabled without a sandbox executor.
 - [x] Add the fail-closed runner service to Compose on dedicated internal runner-control and egress-data networks; keep it detached from the default/database/control networks.
-- [x] Attach the worker to runner-control and add opt-in in-memory GrantCoordinator + runner client wiring; existing TCP jobs remain unchanged and no isolated job is scheduled yet.
+- [x] Attach the worker to runner-control and add opt-in in-memory GrantCoordinator + runner client wiring; HMAC key mount is gated by explicit Compose override; existing TCP jobs remain unchanged and no isolated job is scheduled yet.
 - [ ] Wire a separately gated isolated benchmark job after generated engine config, result semantics, and failure-state handling are reviewed.
 - [ ] Implement runner process lifecycle supervisor and generated Xray/sing-box configuration.
 - [ ] Add rootless-network non-bypass tests on a disposable host before enabling engine execution.

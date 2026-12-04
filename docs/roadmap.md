@@ -76,6 +76,7 @@
 - [x] Add the fail-closed runner control HTTP handler and private `cmd/runner` entrypoint; execution remains disabled.
 - [x] Document the target broker/sandbox trust boundary and record the current shared runner-control network as an isolation blocker.
 - [ ] Select and threat-model a rootless runtime mechanism that creates per-run sandboxes without exposing the Docker socket to application or engine containers.
+- [x] Prepare an opt-in Rootless Docker + gVisor disposable topology PoC; runtime selection and security certification remain pending.
 - [x] Add a disposable Rootless Docker probe for the proposed sandbox-only egress-data network attachment (diagnostic groundwork only; not a security certification).
 - [ ] Implement a disposable sandbox with only the egress-gateway data path; prove denial of control-plane, host, Docker API, metadata, alternate DNS, and private/link-local access on the exact Rootless Docker runtime.
 - [ ] Implement the SOCKS5-to-CONNECT adapter and trusted runner supervisor with bounded config/result handoff and full per-run cleanup.

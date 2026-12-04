@@ -136,7 +136,7 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		return fmt.Errorf("scoring: begin: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(0x434853434f524531)"); err != nil {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(4848216547423044913)"); err != nil {
 		return fmt.Errorf("scoring: acquire recalculation lock: %w", err)
 	}
 	if _, err := tx.Exec(ctx, "UPDATE config_scores SET is_current=false WHERE is_current"); err != nil {

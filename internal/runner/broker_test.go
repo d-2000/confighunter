@@ -235,7 +235,9 @@ func TestBrokerRejectsInvalidRuntimeHandleAndFailsClosed(t *testing.T) {
 	}
 }
 
-type panicTerminateRuntime struct {\n\t*fakeSandboxRuntime\n}
+type panicTerminateRuntime struct {
+	*fakeSandboxRuntime
+}
 
 func (p *panicTerminateRuntime) Terminate(context.Context, SandboxHandle) error {
 	p.terminateCalls++

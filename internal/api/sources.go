@@ -216,12 +216,23 @@ func (h SourceHandler) registerBatch(w http.ResponseWriter, r *http.Request) {
 	}
 	report, err := h.Manager.RegisterBatch(r.Context(), input.Type, input.Content, session.Username, input.Limit)
 	if err != nil {
-		writeAuthError(w, http.StatusUnprocessableEntity, "source batch could not be registered")
+		h.writeBatchError(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, report)
 }
+func (h SourceHandler) writeBatchError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, discovery.ErrInvalidSource), errors.Is(err, discovery.ErrInvalidSourceBatch):
+		writeAuthError(w, http.StatusUnprocessableEntity, "source batch could not be validated")
+	case errors.Is(err, discovery.ErrSourcePersistence):
+		writeAuthError(w, http.StatusInternalServerError, "source batch could not be persisted")
+	default:
+		h.writeError(w, err, "source batch could not be registered")
+	}
+}
+
 func (h SourceHandler) available(w http.ResponseWriter) bool {
 	if h.Manager == nil {
 		writeAuthError(w, http.StatusServiceUnavailable, "source manager is unavailable")

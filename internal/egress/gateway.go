@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync"
 	"sync/atomic"
 	"time"
 

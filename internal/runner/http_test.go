@@ -13,10 +13,10 @@ import (
 )
 
 type fakeGrantedExecutor struct {
-	calls int
-	token string
-	plan  Plan
-	err   error
+	calls  int
+	token  string
+	plan   Plan
+	err    error
 	result Result
 }
 

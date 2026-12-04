@@ -36,9 +36,9 @@ const (
 )
 
 type Limits struct {
-	Timeout     time.Duration
-	MemoryBytes int64
-	CPUPercent  int
+	Timeout      time.Duration
+	MemoryBytes  int64
+	CPUPercent   int
 	MaxProcesses int
 }
 

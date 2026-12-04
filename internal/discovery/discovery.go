@@ -70,8 +70,9 @@ func NormalizeCandidate(c Candidate) (Candidate, error) {
 	for key := range u.Query() {
 		normalizedKey := strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(key))
 		switch normalizedKey {
-		case "token", "accesstoken", "apikey", "key", "password", "passwd",
-			"secret", "auth", "authorization", "clientsecret", "signature":
+		case "token", "accesstoken", "authtoken", "apikey", "key", "password", "passwd",
+			"secret", "auth", "authorization", "clientsecret", "privatekey", "credential",
+			"signature", "sig", "xamzcredential", "xamzsignature", "xamzsecuritytoken":
 			return Candidate{}, fmt.Errorf("source URL must not contain credential query parameters")
 		}
 	}

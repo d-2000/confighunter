@@ -60,6 +60,7 @@ services:
       RUNNER_CONTROL_ENDPOINT: http://172.32.0.2:8093
       EGRESS_CONTROL_ENDPOINT: http://172.30.0.2:8091
       EGRESS_HMAC_KEY_FILE: /run/secrets/egress-hmac.key
+      RUNNER_CONTROL_ENABLED: "false"
     volumes:
       - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
     networks:

@@ -1,8 +1,8 @@
 package api
 
 import (
-	"encoding/json"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -83,7 +83,7 @@ func (h IsolatedBenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request
 			writeAuthError(w, http.StatusInternalServerError, "benchmark request could not be confirmed")
 			return
 		}
-		writeJSON(w, http.StatusAccepted, map[string]string{"job_id":jobID,"test_run_id":runID,"status":"already_queued","profile":"isolated"})
+		writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID, "test_run_id": runID, "status": "already_queued", "profile": "isolated"})
 		return
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -96,7 +96,7 @@ func (h IsolatedBenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request
 		writeAuthError(w, http.StatusInternalServerError, "benchmark run could not be created")
 		return
 	}
-	payload, _ := json.Marshal(map[string]string{"config_id":configID,"test_run_id":runID})
+	payload, _ := json.Marshal(map[string]string{"config_id": configID, "test_run_id": runID})
 	err = tx.QueryRow(r.Context(), `INSERT INTO jobs(job_type,status,payload,queue_name,priority,max_attempts,dedupe_key)
 		VALUES('benchmark_isolated','queued',$1,'benchmark',0,2,$2) RETURNING id::text`, payload, dedupeKey+configID).Scan(&jobID)
 	if err != nil {
@@ -111,7 +111,7 @@ func (h IsolatedBenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request
 		writeAuthError(w, http.StatusInternalServerError, "benchmark request could not be confirmed")
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]string{"job_id":jobID,"test_run_id":runID,"status":"queued","profile":"isolated"})
+	writeJSON(w, http.StatusAccepted, map[string]string{"job_id": jobID, "test_run_id": runID, "status": "queued", "profile": "isolated"})
 }
 
 func validBenchmarkUUID(value string) bool {

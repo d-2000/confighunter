@@ -118,7 +118,6 @@ func TestProbeAuthenticatedClaimAndResultLifecycle(t *testing.T) {
 	}
 }
 
-
 func TestProbeClaimRequeuesExpiredLeaseAndRecordsAttempts(t *testing.T) {
 	db := scoringIntegrationDB(t)
 	ctx := context.Background()

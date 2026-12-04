@@ -2,7 +2,7 @@
 
 ConfigHunter is a private, modular system for discovering public proxy-configuration sources, collecting and normalizing candidate configurations, validating them with controlled probes, scoring their observed quality, and publishing selected results through private and public interfaces.
 
-> **Status:** v1.0.0 foundation in progress. This repository contains the initial application skeleton; discovery, protocol testing, scoring, publishing, and probe orchestration are not implemented yet.
+> **Status:** foundation and initial management APIs are implemented; end-to-end product capabilities remain in progress. The repository includes guarded source collection, GitHub/Web discovery adapters, parser and encrypted config storage, administrator authentication, and protected Config/Source Manager APIs. Benchmark execution, scoring, Telegram ingestion, probes, publishing, and the admin UI are not complete.
 
 ## Principles
 
@@ -16,7 +16,7 @@ ConfigHunter is a private, modular system for discovering public proxy-configura
 ## Repository layout
 
 - `cmd/server`: HTTP API process.
-- `cmd/worker`: background worker entry point (foundation only).
+- `cmd/worker`: background source collection worker.
 - `cmd/probe`: regional probe agent entry point (foundation only).
 - `cmd/migrate`: database migration runner.
 - `internal`: application packages.

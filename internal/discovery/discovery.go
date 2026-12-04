@@ -41,6 +41,7 @@ type Context struct {
 type Result struct {
 	Candidates []Candidate
 	Rejected   int
+	Duplicates int
 }
 
 // NormalizeCandidate validates and canonicalizes a discovered source URL.

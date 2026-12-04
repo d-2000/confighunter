@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"context"
+	"net"
 	"reflect"
 	"testing"
 	"time"
@@ -49,5 +51,33 @@ func TestSummarizeTCPMeasurementsDoesNotMutateSamples(t *testing.T) {
 	_ = summarizeTCPMeasurements(samples, 3, "")
 	if !reflect.DeepEqual(samples, before) {
 		t.Fatalf("input samples were mutated: %v", samples)
+	}
+}
+
+type countingBenchmarkDialer struct {
+	calls int
+}
+
+func (d *countingBenchmarkDialer) DialContext(context.Context, string, string) (net.Conn, error) {
+	d.calls++
+	client, server := net.Pipe()
+	_ = server.Close()
+	return client, nil
+}
+
+func TestMeasureRepeatedRunsConfiguredNumberOfSamples(t *testing.T) {
+	dialer := &countingBenchmarkDialer{}
+	probe := TCPProbe{Dialer: dialer, Timeout: time.Second}
+	got := probe.MeasureRepeated(context.Background(), "1.1.1.1", 443, 3, 0)
+	if dialer.calls != 3 || got.SampleCount != 3 || got.SuccessCount != 3 || got.Reliability != 100 || got.ErrorCode != "" {
+		t.Fatalf("calls=%d result=%+v", dialer.calls, got)
+	}
+}
+
+func TestMeasureRepeatedRejectsUnboundedSampleCount(t *testing.T) {
+	dialer := &countingBenchmarkDialer{}
+	got := (TCPProbe{Dialer: dialer}).MeasureRepeated(context.Background(), "1.1.1.1", 443, 11, 0)
+	if got.ErrorCode != "profile_invalid" || dialer.calls != 0 {
+		t.Fatalf("calls=%d result=%+v", dialer.calls, got)
 	}
 }

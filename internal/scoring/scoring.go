@@ -156,6 +156,7 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("scoring: query config observations: %w", err)
 	}
+	configScores := make([]ConfigScore, 0)
 	for rows.Next() {
 		var in ConfigInput
 		var last pgtype.Timestamptz
@@ -166,21 +167,22 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		if last.Valid {
 			in.LastMeasuredAt = last.Time
 		}
-		result := CalculateConfig(in, now)
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO config_scores(config_id,probe_id,region,score,confidence,status,calculated_at,score_version,observations_count,components,is_current)
-			VALUES($1::uuid,NULL,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,true)`,
-			result.ConfigID, result.Region, result.Score, result.Confidence, result.Status,
-			result.CalculatedAt, ScoreVersion, result.Observations, result.Components); err != nil {
-			rows.Close()
-			return fmt.Errorf("scoring: persist config score: %w", err)
-		}
+		configScores = append(configScores, CalculateConfig(in, now))
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
 		return fmt.Errorf("scoring: iterate config observations: %w", err)
 	}
 	rows.Close()
+	for _, result := range configScores {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO config_scores(config_id,probe_id,region,score,confidence,status,calculated_at,score_version,observations_count,components,is_current)
+			VALUES($1::uuid,NULL,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,true)`,
+			result.ConfigID, result.Region, result.Score, result.Confidence, result.Status,
+			result.CalculatedAt, ScoreVersion, result.Observations, result.Components); err != nil {
+			return fmt.Errorf("scoring: persist config score: %w", err)
+		}
+	}
 
 	if _, err := tx.Exec(ctx, "UPDATE source_scores SET is_current=false WHERE is_current"); err != nil {
 		return fmt.Errorf("scoring: retire source scores: %w", err)
@@ -197,6 +199,7 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("scoring: query source observations: %w", err)
 	}
+	sourceScores := make([]SourceScore, 0)
 	for sourceRows.Next() {
 		var in SourceInput
 		var last pgtype.Timestamptz
@@ -207,21 +210,22 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 		if last.Valid {
 			in.LastFetchedAt = last.Time
 		}
-		result := CalculateSource(in, now)
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO source_scores(source_id,score,confidence,status,calculated_at,score_version,observations_count,components,is_current)
-			VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb,true)`,
-			result.SourceID, result.Score, result.Confidence, result.Status,
-			result.CalculatedAt, ScoreVersion, result.Observations, result.Components); err != nil {
-			sourceRows.Close()
-			return fmt.Errorf("scoring: persist source score: %w", err)
-		}
+		sourceScores = append(sourceScores, CalculateSource(in, now))
 	}
 	if err := sourceRows.Err(); err != nil {
 		sourceRows.Close()
 		return fmt.Errorf("scoring: iterate source observations: %w", err)
 	}
 	sourceRows.Close()
+	for _, result := range sourceScores {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO source_scores(source_id,score,confidence,status,calculated_at,score_version,observations_count,components,is_current)
+			VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8::jsonb,true)`,
+			result.SourceID, result.Score, result.Confidence, result.Status,
+			result.CalculatedAt, ScoreVersion, result.Observations, result.Components); err != nil {
+			return fmt.Errorf("scoring: persist source score: %w", err)
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("scoring: commit: %w", err)
 	}

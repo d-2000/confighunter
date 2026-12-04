@@ -2,18 +2,19 @@
 
 ## Current state
 
-The repository has a fail-closed execution contract in `internal/runner`. It validates an engine, bounded generated JSON, one pinned globally-routable target IP/port, and hard resource ceilings. It deliberately has **no process launcher**. Constructing a runner without a concrete sandbox executor fails with `ErrSandboxUnavailable`; the worker must never fall back to `exec.Command` on the host.
+The repository has a typed, bounded, fail-closed execution contract in `internal/runner` and a narrowly-scoped TCP CONNECT gateway core in `internal/egress`. The gateway issues short-lived high-entropy bearer grants, stores only token digests, pins each grant to one public IP literal and TCP port, enforces connection/byte/time ceilings, and supports revocation. It is not yet wired to a runner process or deployed as a network service.
 
-The current TCP benchmark remains the only executable benchmark. This document is the required design gate before an engine process is enabled.
+There is deliberately **no process launcher**. Constructing a runner without a concrete sandbox executor fails with `ErrSandboxUnavailable`; the worker must never fall back to `exec.Command` on the host. The current TCP benchmark remains the only executable benchmark.
 
 ## Trust boundaries
 
 1. The control-plane worker is the only component allowed to read and decrypt stored config versions. The runner receives a short-lived, authenticated, typed execution request; it never receives the database URL, keyring, encryption keys, Telegram token, Docker socket, or administrator session.
 2. Raw user-supplied Xray/sing-box JSON is not passed through as process configuration. A trusted translator must generate a minimal engine config from the normalized, supported protocol model. Unknown fields, external file references, arbitrary inbounds/outbounds, routing rules, DNS overrides, plugins, scripts, and includes are rejected.
 3. The runner is a separate, non-root container/process with a read-only root filesystem, no Linux capabilities, no-new-privileges, seccomp, PID/user/mount namespaces, bounded memory/CPU/PIDs, and a short wall-clock deadline. Only a private per-run tmpfs may contain the generated config. It has no host bind mounts, no Docker socket, no database access, and no keyring.
-4. The runner has no general Internet route. It can reach only a narrowly-scoped egress gateway on a private internal network. Engine outbound is rewritten to a local SOCKS5 endpoint; direct egress and alternate DNS are blocked.
-5. The egress gateway receives the single allowed endpoint from the authenticated request, resolves it once, rejects every non-public/special-purpose address, pins the selected IP, and permits only the exact target port. It enforces connection count, byte limits, idle timeout, and total duration. It does not expose a generic forward proxy.
-6. Initial engine support is TCP-only. UDP, QUIC, WireGuard, arbitrary DNS, and proxy chaining remain rejected until a separately reviewed egress policy supports them.
+4. The runner has no general Internet route. It can reach only a narrowly-scoped egress gateway on a private internal network. Engine outbound is configured to a local SOCKS5-to-CONNECT adapter; direct egress and alternate DNS are blocked.
+5. The gateway accepts CONNECT only. A short-lived bearer grant authorizes exactly one pinned public IP literal and TCP port; DNS names are rejected at this boundary. The grant limits active connections, aggregate bytes, and wall-clock duration. Revocation and expiry reject new connections. The gateway does not expose a generic forward proxy.
+6. The gateway core uses an injectable dialer for deterministic tests. Production wiring must bind its listener only to the runner-private network and authenticate the runner-to-gateway channel. It must not be exposed on the public interface.
+7. Initial engine support is TCP-only. UDP, QUIC, WireGuard, arbitrary DNS, and proxy chaining remain rejected until a separately reviewed egress policy supports them.
 
 ## Rootless Docker constraint
 
@@ -41,11 +42,13 @@ The production host currently uses rootless Docker. Container flags alone are no
 ## Implementation sequence
 
 1. [x] Define a typed, bounded, fail-closed execution contract with no host-process fallback.
-2. [ ] Implement and test the egress gateway with exact host/IP/port pinning.
-3. [ ] Implement the runner service and authenticated worker-to-runner request protocol.
-4. [ ] Build minimal Xray and sing-box configs from normalized protocol models.
-5. [ ] Add the dedicated sandbox image, resource limits, namespaces, seccomp, tmpfs, and process-tree cleanup.
-6. [ ] Prove egress non-bypass under the actual rootless Docker runtime.
-7. [ ] Add end-to-end adversarial tests before enabling any engine benchmark job.
+2. [x] Implement the in-memory grant registry and TCP CONNECT relay core with pinned target, revocation, and resource ceilings.
+3. [ ] Add authenticated worker-to-gateway grant delivery and a private-only gateway listener.
+4. [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
+5. [ ] Implement the runner service and process lifecycle supervisor.
+6. [ ] Build minimal Xray and sing-box configs from normalized protocol models.
+7. [ ] Add the dedicated sandbox image, resource limits, namespaces, seccomp, tmpfs, and process-tree cleanup.
+8. [ ] Prove egress non-bypass under the actual rootless Docker runtime.
+9. [ ] Add end-to-end adversarial tests before enabling any engine benchmark job.
 
 No production service, Docker topology, VPS, DNS, Cloudflare, or router has been changed by this work.

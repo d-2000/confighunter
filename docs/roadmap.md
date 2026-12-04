@@ -91,7 +91,7 @@
 - [x] Versioned scoring schema with explainable component metadata and retained history.
 - [x] Independent initial config and source score calculation from available observations.
 - [x] Confidence, freshness decay, and explicit insufficient-data state.
-- [ ] Region-specific probe scoring and cross-region comparison.
+- [x] Region-scoped TCP config scoring from each benchmark run's persisted region label; cross-region filtering is available in the admin API. Probe authenticity and the Iran probe agent remain separate prerequisites.
 - [ ] Calibrate score weights against a representative historical benchmark corpus.
 - [x] Authenticated admin APIs to recalculate scores and inspect ranked config/source results.
 

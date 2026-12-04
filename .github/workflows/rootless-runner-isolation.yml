@@ -9,8 +9,7 @@ permissions:
 jobs:
   rootless-network-probe:
     # Use a disposable self-hosted Linux runner with Rootless Docker installed.
-    # GitHub-hosted job containers cannot reliably start nested rootlesskit
-    # because the hosted container runtime blocks the required namespace setup.
+    # GitHub-hosted nested Rootless Docker is blocked by hosted namespace restrictions.
     runs-on: [self-hosted, linux, rootless-docker]
     timeout-minutes: 10
     steps:
@@ -19,5 +18,7 @@ jobs:
         run: |
           docker info
           docker info --format '{{json .SecurityOptions}}' | grep -qi rootless
-      - name: Probe runner network boundaries
+      - name: Diagnose the current shared-network topology
         run: bash ./ops/test-rootless-runner-isolation.sh
+      - name: Probe the proposed ephemeral sandbox-only topology
+        run: bash ./ops/test-rootless-ephemeral-sandbox.sh

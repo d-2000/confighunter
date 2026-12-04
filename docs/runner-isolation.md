@@ -74,3 +74,16 @@ The Docker socket must never be mounted into the engine sandbox. A broker-side D
 14. [ ] Add end-to-end adversarial tests before enabling any engine benchmark job.
 
 The isolated enqueue feature flag and `RUNNER_CONTROL_ENABLED` both default to false. No production service, Docker topology, VPS, DNS, Cloudflare, or router is changed by this design work.
+
+
+## Ephemeral sandbox topology probe
+
+The diagnostic in `ops/test-rootless-ephemeral-sandbox.sh` models the proposed network split on a disposable Rootless Docker daemon:
+
+- The worker and trusted broker stand-ins are attached only to a private control network.
+- The egress gateway stand-in is attached to the dedicated internal data network.
+- The disposable sandbox is attached to the data network only; the script asserts that it has exactly one network attachment.
+- The sandbox must reach the gateway data listener, but must not reach either control-plane peer or open direct public TCP connections.
+- The probe also asserts a read-only root filesystem, dropped capabilities, no-new-privileges, no bind mounts, and basic resource limits.
+
+This is a topology feasibility probe, not proof of complete isolation. It does not establish host/metadata/Docker API/alternate DNS/IPv6 denial, DNS-rebinding resistance, full process-tree cleanup, or a secure broker-to-runtime API. The workflow is manual and requires a disposable self-hosted runner labelled `rootless-docker`. Do not enable engine execution based on this probe alone.

@@ -162,7 +162,7 @@ func TestAdminSourceManagerCreateNormalizesGitHubBlobURLPostgres(t *testing.T) {
 	}
 	source, created, err := manager.Create(context.Background(), Candidate{
 		Type: SourceGitHub,
-		URL: "https://github.com/acme/profiles/blob/main/subscriptions/free.txt#readme",
+		URL:  "https://github.com/acme/profiles/blob/main/subscriptions/free.txt#readme",
 		Name: "GitHub feed",
 	}, "integration-admin")
 	if err != nil {

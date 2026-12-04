@@ -110,3 +110,22 @@ func TestGitHubSearchProviderHonorsCandidateLimit(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if len(got.Candidates) != 1 { t.Fatalf("candidate limit not enforced: %+v", got) }
 }
+
+func TestGitHubProviderCombinesExplicitURLsAndAPIQuery(t *testing.T) {
+	api := &stubGitHubAPI{responses: [][]byte{
+		[]byte(`{"items":[{"full_name":"sample/profiles","default_branch":"main"}]}`),
+		[]byte(`{"tree":[{"path":"subs.txt","type":"blob","size":10}]}`),
+	}}
+	provider, err := NewGitHubProviderWithAPI(api)
+	if err != nil { t.Fatal(err) }
+	explicit, err := provider.DiscoverBatch(Context{Query:"https://github.com/sample/profiles/blob/main/subs.txt"})
+	if err != nil { t.Fatal(err) }
+	if len(explicit.Candidates) != 1 || len(api.urls) != 0 {
+		t.Fatalf("explicit URL should not call API: result=%+v requests=%v", explicit, api.urls)
+	}
+	discovered, err := provider.DiscoverBatch(Context{Query:"vless subscription"})
+	if err != nil { t.Fatal(err) }
+	if len(discovered.Candidates) != 1 || len(api.urls) != 2 {
+		t.Fatalf("search query did not use API: result=%+v requests=%v", discovered, api.urls)
+	}
+}

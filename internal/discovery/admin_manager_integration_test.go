@@ -153,3 +153,26 @@ func TestAdminSourceManagerLifecyclePostgres(t *testing.T) {
 		t.Fatal("canonical URL retained fragment")
 	}
 }
+
+func TestAdminSourceManagerCreateNormalizesGitHubBlobURLPostgres(t *testing.T) {
+	db := sourceManagerIntegrationDB(t)
+	manager, err := NewAdminSourceManager(db, NewGitHubProvider(), NewWebProvider())
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, created, err := manager.Create(context.Background(), Candidate{
+		Type: SourceGitHub,
+		URL: "https://github.com/acme/profiles/blob/main/subscriptions/free.txt#readme",
+		Name: "GitHub feed",
+	}, "integration-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !created {
+		t.Fatal("expected source to be created")
+	}
+	want := "https://raw.githubusercontent.com/acme/profiles/main/subscriptions/free.txt"
+	if source.URL != want {
+		t.Fatalf("canonical URL = %q, want %q", source.URL, want)
+	}
+}

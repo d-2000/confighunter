@@ -36,3 +36,12 @@ func TestSourceHandlerUnavailableWithoutManager(t *testing.T) {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
 }
+
+func TestSourceHandlerPersistenceErrorsAreServerErrors(t *testing.T) {
+	handler := SourceHandler{}
+	rec := httptest.NewRecorder()
+	handler.writeError(rec, errors.Join(errors.New("database detail"), errors.New("wrapped persistence")), "source batch could not be persisted")
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+}

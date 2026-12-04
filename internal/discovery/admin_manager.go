@@ -14,6 +14,8 @@ import (
 var (
 	ErrInvalidSource      = errors.New("discovery: invalid source")
 	ErrUnsupportedRefresh = errors.New("discovery: source type does not support collector refresh")
+	ErrInvalidSourceBatch = errors.New("discovery: invalid source batch")
+	ErrSourcePersistence = errors.New("discovery: source persistence failed")
 )
 
 type SourceFilter struct {
@@ -127,6 +129,21 @@ func (m *AdminSourceManager) Get(ctx context.Context, id string) (Source, error)
 func (m *AdminSourceManager) Create(ctx context.Context, candidate Candidate, actor string) (Source, bool, error) {
 	if m == nil || m.db == nil || !validActor(actor) {
 		return Source{}, false, ErrInvalidSource
+	}
+	if candidate.Type == SourceGitHub {
+		provider := m.providers[SourceGitHub]
+		if provider == nil {
+			return Source{}, false, ErrInvalidSource
+		}
+		result, discoverErr := provider.DiscoverBatch(Context{Query: candidate.URL, Limit: 1, RequestContext: ctx})
+		if discoverErr != nil || len(result.Candidates) != 1 || result.Rejected != 0 || result.Duplicates != 0 {
+			return Source{}, false, fmt.Errorf("%w: unsupported GitHub source URL", ErrInvalidSource)
+		}
+		normalized := result.Candidates[0]
+		normalized.Name = candidate.Name
+		normalized.Description = candidate.Description
+		normalized.DiscoveredBy = candidate.DiscoveredBy
+		candidate = normalized
 	}
 	normalized, err := NormalizeCandidate(candidate)
 	if err != nil {
@@ -270,12 +287,12 @@ func (m *AdminSourceManager) RegisterBatch(ctx context.Context, sourceType Sourc
 	}
 	result, err := provider.DiscoverBatch(Context{Query: input, Limit: limit, RequestContext: ctx})
 	if err != nil {
-		return SourceBatchReport{}, err
+		return SourceBatchReport{}, fmt.Errorf("%w: %v", ErrInvalidSourceBatch, err)
 	}
 	report := SourceBatchReport{Total: len(result.Candidates) + result.Rejected + result.Duplicates, Sources: make([]Source, 0)}
 	tx, err := m.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return report, err
+		return report, fmt.Errorf("%w: begin batch transaction: %v", ErrSourcePersistence, err)
 	}
 	defer tx.Rollback(ctx)
 	seen := make(map[string]SourceType, len(result.Candidates))
@@ -301,11 +318,11 @@ func (m *AdminSourceManager) RegisterBatch(ctx context.Context, sourceType Sourc
 		tag, err := tx.Exec(ctx, `INSERT INTO sources(source_type,canonical_url,status,discovered_by,display_name,description)
 			VALUES($1,$2,'pending',$3,NULLIF($4,''),NULLIF($5,'')) ON CONFLICT(canonical_url) DO NOTHING`, string(n.Type), n.URL, by, n.Name, n.Description)
 		if err != nil {
-			return SourceBatchReport{}, err
+			return SourceBatchReport{}, fmt.Errorf("%w: insert batch source: %v", ErrSourcePersistence, err)
 		}
 		s, err := scanSource(tx.QueryRow(ctx, `SELECT id::text,source_type,canonical_url,COALESCE(display_name,''),COALESCE(description,''),status,discovered_by,polling_interval_seconds FROM sources WHERE canonical_url=$1`, n.URL))
 		if err != nil {
-			return SourceBatchReport{}, err
+			return SourceBatchReport{}, fmt.Errorf("%w: read batch source: %v", ErrSourcePersistence, err)
 		}
 		if s.Type != n.Type {
 			report.Rejected++
@@ -321,10 +338,10 @@ func (m *AdminSourceManager) RegisterBatch(ctx context.Context, sourceType Sourc
 	report.Rejected += result.Rejected
 	report.Duplicates += result.Duplicates
 	if err := auditSource(ctx, tx, actor, "source.batch.registered", "", map[string]int{"accepted": report.Accepted, "duplicates": report.Duplicates, "rejected": report.Rejected}); err != nil {
-		return SourceBatchReport{}, err
+		return SourceBatchReport{}, fmt.Errorf("%w: audit batch registration: %v", ErrSourcePersistence, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return SourceBatchReport{}, err
+		return SourceBatchReport{}, fmt.Errorf("%w: commit batch registration: %v", ErrSourcePersistence, err)
 	}
 	return report, nil
 }

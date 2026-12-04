@@ -57,7 +57,7 @@
 - [x] Protected Source Manager list/detail/create/update/status APIs with pagination, lifecycle validation, and transactional audit events.
 - [x] Read-only source batch preview and atomic batch registration APIs with duplicate/rejection reporting.
 - [x] Explicit, deduplicated refresh requests for GitHub/Web sources; Telegram and manual sources are rejected until their dedicated ingestion workflows exist.
-- [x] Source Manager PostgreSQL integration and HTTP authorization tests pass in CI (run 47323700356).
+- [x] Source Manager PostgreSQL integration and HTTP authorization tests pass in CI (run 47323700356).\n- [x] Normalize GitHub blob URLs on single-source creation and distinguish batch validation from database persistence failures (PR #21 pending CI).
 - [ ] Telegram Bot API ingestion for explicitly allowlisted channels.
 - [ ] Admin panel login/setup screens and recovery-code handling UX.
 

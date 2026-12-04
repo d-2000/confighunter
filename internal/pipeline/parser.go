@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	maxConfigItems   = 1000
-	maxConfigLine    = 16 << 10
-	maxConfigBody    = 2 << 20
+	maxConfigItems          = 1000
+	maxConfigLine           = 16 << 10
+	maxConfigBody           = 2 << 20
 	CanonicalizationVersion = 1
 )
 

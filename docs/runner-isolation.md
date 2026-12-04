@@ -4,7 +4,7 @@
 
 The repository has a typed, bounded, fail-closed execution contract in `internal/runner`, an in-memory egress grant registry and TCP CONNECT relay in `internal/egress`, and an HMAC-authenticated grant issuance HTTP API. The control API verifies a timestamped request signature over method, path, nonce, and exact body digest; rejects nonce replay; returns grants with `Cache-Control: no-store`; and can only be opened through the explicit-address `ListenPrivate` helper, which rejects wildcard, DNS, link-local, and public bind addresses.
 
-The gateway pins each grant to one public IP literal and TCP port, enforces connection/byte/time ceilings, and supports revocation. The API is not yet wired to the worker or a deployment topology.
+The gateway pins each grant to one public IP literal and TCP port, enforces connection/byte/time ceilings, and supports revocation. The API is not yet wired to the worker or a deployment topology. Separate `NewControlHandler` and `NewDataHandler` entry points now allow production to bind authenticated grant issuance and bearer-protected CONNECT traffic to different private listeners; the combined handler remains a convenience for tests and local use.
 
 There is deliberately **no process launcher**. Constructing a runner without a concrete sandbox executor fails with `ErrSandboxUnavailable`; the worker must never fall back to `exec.Command` on the host. The current TCP benchmark remains the only executable benchmark.
 
@@ -46,7 +46,7 @@ The production host currently uses rootless Docker. Container flags alone are no
 
 1. [x] Define a typed, bounded, fail-closed execution contract with no host-process fallback.
 2. [x] Implement the in-memory grant registry and TCP CONNECT relay core with pinned target, revocation, and resource ceilings.
-3. [x] Add HMAC-authenticated grant issuance, replay protection, and an explicit private-listener bind helper.
+3. [x] Add HMAC-authenticated grant issuance, replay protection, an explicit private-listener bind helper, and separate control-only/data-only HTTP handlers.
 4. [ ] Wire worker-to-gateway grant delivery and the gateway listener into a dedicated private deployment network.
 5. [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
 6. [ ] Implement runner service and process lifecycle supervisor.

@@ -17,7 +17,48 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var probeRegionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+var (
+	probeRegionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}package api
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+	"io"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+)
+	probeErrorCodePattern = regexp.MustCompile(`^[a-z0-9_]{1,64}package api
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"strings"
+	"io"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+)
+)
 
 type ProbeHandler struct{ DB *pgxpool.Pool }
 
@@ -297,7 +338,7 @@ func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {
 	if !decodeProbeJSON(w, r, &input, 4<<10) {
 		return
 	}
-	if (input.Status != "success" && input.Status != "failed") || len(input.ErrorCode) > 64 ||
+	if (input.Status != "success" && input.Status != "failed") || (input.ErrorCode != "" && !probeErrorCodePattern.MatchString(input.ErrorCode)) ||
 		(input.Status == "success" && (input.LatencyMS == nil || *input.LatencyMS < 0 || *input.LatencyMS > 60000 || input.ErrorCode != "")) ||
 		(input.Status == "failed" && (input.LatencyMS != nil || input.ErrorCode == "")) {
 		writeAuthError(w, http.StatusUnprocessableEntity, "invalid probe result")

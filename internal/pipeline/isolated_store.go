@@ -2,8 +2,8 @@ package pipeline
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -117,13 +117,13 @@ func buildIsolatedEngineConfig(protocol string, raw []byte) (runner.Engine, []by
 		outbound["tag"] = "confighunter-tested"
 		outbound["detour"] = "confighunter-egress"
 		config := map[string]any{
-			"log": map[string]any{"level": "error"},
-			"inbounds": []any{map[string]any{"type":"socks","tag":"confighunter-in","listen":"127.0.0.1","listen_port":2080}},
+			"log":      map[string]any{"level": "error"},
+			"inbounds": []any{map[string]any{"type": "socks", "tag": "confighunter-in", "listen": "127.0.0.1", "listen_port": 2080}},
 			"outbounds": []any{
 				outbound,
-				map[string]any{"type":"socks","tag":"confighunter-egress","server":"127.0.0.1","server_port":10808},
+				map[string]any{"type": "socks", "tag": "confighunter-egress", "server": "127.0.0.1", "server_port": 10808},
 			},
-			"route": map[string]any{"final":"confighunter-tested"},
+			"route": map[string]any{"final": "confighunter-tested"},
 		}
 		encoded, err := json.Marshal(config)
 		return runner.EngineSingBox, encoded, host, port, err
@@ -149,15 +149,15 @@ func buildIsolatedEngineConfig(protocol string, raw []byte) (runner.Engine, []by
 		}
 		delete(outbound, "tag")
 		outbound["tag"] = "confighunter-tested"
-		outbound["proxySettings"] = map[string]any{"tag":"confighunter-egress"}
+		outbound["proxySettings"] = map[string]any{"tag": "confighunter-egress"}
 		config := map[string]any{
-			"log": map[string]any{"loglevel":"error"},
-			"inbounds": []any{map[string]any{"tag":"confighunter-in","listen":"127.0.0.1","port":2080,"protocol":"socks","settings":map[string]any{"auth":"noauth","udp":false}}},
+			"log":      map[string]any{"loglevel": "error"},
+			"inbounds": []any{map[string]any{"tag": "confighunter-in", "listen": "127.0.0.1", "port": 2080, "protocol": "socks", "settings": map[string]any{"auth": "noauth", "udp": false}}},
 			"outbounds": []any{
 				outbound,
-				map[string]any{"tag":"confighunter-egress","protocol":"socks","settings":map[string]any{"servers":[]any{map[string]any{"address":"127.0.0.1","port":10808}}}},
+				map[string]any{"tag": "confighunter-egress", "protocol": "socks", "settings": map[string]any{"servers": []any{map[string]any{"address": "127.0.0.1", "port": 10808}}}},
 			},
-			"routing": map[string]any{"rules":[]any{map[string]any{"type":"field","inboundTag":[]any{"confighunter-in"},"outboundTag":"confighunter-tested"}}},
+			"routing": map[string]any{"rules": []any{map[string]any{"type": "field", "inboundTag": []any{"confighunter-in"}, "outboundTag": "confighunter-tested"}}},
 		}
 		encoded, err := json.Marshal(config)
 		return runner.EngineXray, encoded, host, port, err
@@ -167,64 +167,132 @@ func buildIsolatedEngineConfig(protocol string, raw []byte) (runner.Engine, []by
 
 func validSingBoxOutbound(protocol string, fields map[string]any, kind string) bool {
 	allowed := map[string]bool{
-		"type":true,"server":true,"server_port":true,"uuid":true,"password":true,"method":true,
-		"tag":true,
+		"type": true, "server": true, "server_port": true, "uuid": true, "password": true, "method": true,
+		"tag": true,
 	}
-	for key := range fields { if !allowed[key] { return false } }
+	for key := range fields {
+		if !allowed[key] {
+			return false
+		}
+	}
 	if strings.ToLower(kind) != protocol && !(protocol == "ss" && kind == "shadowsocks") &&
-		!(protocol == "hy2" && kind == "hysteria2") { return false }
+		!(protocol == "hy2" && kind == "hysteria2") {
+		return false
+	}
 	switch protocol {
-	case "vless","vmess": return nonEmptyString(fields["uuid"])
-	case "ss": return nonEmptyString(fields["method"]) && nonEmptyString(fields["password"])
-	default: return false
+	case "vless", "vmess":
+		return nonEmptyString(fields["uuid"])
+	case "ss":
+		return nonEmptyString(fields["method"]) && nonEmptyString(fields["password"])
+	default:
+		return false
 	}
 }
 
 func validXrayOutbound(protocol string, fields map[string]any) bool {
 	for key := range fields {
-		if key != "protocol" && key != "settings" && key != "tag" { return false }
+		if key != "protocol" && key != "settings" && key != "tag" {
+			return false
+		}
 	}
 	name, _ := fields["protocol"].(string)
-	if name == "shadowsocks" { name = "ss" }
-	if name != protocol || (protocol != "vless" && protocol != "vmess" && protocol != "ss") { return false }
+	if name == "shadowsocks" {
+		name = "ss"
+	}
+	if name != protocol || (protocol != "vless" && protocol != "vmess" && protocol != "ss") {
+		return false
+	}
 	settings, ok := fields["settings"].(map[string]any)
-	if !ok { return false }
-	for key := range settings { if key != "vnext" && key != "servers" { return false } }
+	if !ok {
+		return false
+	}
+	for key := range settings {
+		if key != "vnext" && key != "servers" {
+			return false
+		}
+	}
 	if protocol == "vless" || protocol == "vmess" {
 		items, ok := settings["vnext"].([]any)
-		if !ok || len(items) != 1 { return false }
-		server, ok := items[0].(map[string]any); if !ok { return false }
-		for key := range server { if key != "address" && key != "port" && key != "users" { return false } }
-		users, ok := server["users"].([]any); if !ok || len(users) != 1 { return false }
-		user, ok := users[0].(map[string]any); if !ok { return false }
-		for key := range user { if key != "id" && key != "alterId" && key != "security" && key != "level" { return false } }
+		if !ok || len(items) != 1 {
+			return false
+		}
+		server, ok := items[0].(map[string]any)
+		if !ok {
+			return false
+		}
+		for key := range server {
+			if key != "address" && key != "port" && key != "users" {
+				return false
+			}
+		}
+		users, ok := server["users"].([]any)
+		if !ok || len(users) != 1 {
+			return false
+		}
+		user, ok := users[0].(map[string]any)
+		if !ok {
+			return false
+		}
+		for key := range user {
+			if key != "id" && key != "alterId" && key != "security" && key != "level" {
+				return false
+			}
+		}
 		return nonEmptyString(user["id"])
 	}
 	items, ok := settings["servers"].([]any)
-	if !ok || len(items) != 1 { return false }
-	server, ok := items[0].(map[string]any); if !ok { return false }
-	for key := range server { if key != "address" && key != "port" && key != "password" && key != "method" && key != "ota" && key != "level" { return false } }
-	if !nonEmptyString(server["password"]) { return false }
-	if protocol == "ss" && !nonEmptyString(server["method"]) { return false }
+	if !ok || len(items) != 1 {
+		return false
+	}
+	server, ok := items[0].(map[string]any)
+	if !ok {
+		return false
+	}
+	for key := range server {
+		if key != "address" && key != "port" && key != "password" && key != "method" && key != "ota" && key != "level" {
+			return false
+		}
+	}
+	if !nonEmptyString(server["password"]) {
+		return false
+	}
+	if protocol == "ss" && !nonEmptyString(server["method"]) {
+		return false
+	}
 	return true
 }
 
-func nonEmptyString(value any) bool { text, ok := value.(string); return ok && strings.TrimSpace(text) != "" }
+func nonEmptyString(value any) bool {
+	text, ok := value.(string)
+	return ok && strings.TrimSpace(text) != ""
+}
 
 func pinGeneratedEngineTarget(engine runner.Engine, raw []byte, host, ip string) ([]byte, error) {
 	var config map[string]any
-	if err := json.Unmarshal(raw, &config); err != nil { return nil, err }
+	if err := json.Unmarshal(raw, &config); err != nil {
+		return nil, err
+	}
 	outbounds, ok := config["outbounds"].([]any)
-	if !ok || len(outbounds) < 2 { return nil, errors.New("pipeline: generated engine config is invalid") }
+	if !ok || len(outbounds) < 2 {
+		return nil, errors.New("pipeline: generated engine config is invalid")
+	}
 	tested, ok := outbounds[0].(map[string]any)
-	if !ok { return nil, errors.New("pipeline: generated outbound is invalid") }
+	if !ok {
+		return nil, errors.New("pipeline: generated outbound is invalid")
+	}
 	if engine == runner.EngineSingBox {
 		tested["server"] = ip
 	} else {
 		settings, _ := tested["settings"].(map[string]any)
-		for _, key := range []string{"vnext","servers"} {
-			items, ok := settings[key].([]any); if !ok { continue }
-			server, ok := items[0].(map[string]any); if !ok { continue }
+		for _, key := range []string{"vnext", "servers"} {
+			items, ok := settings[key].([]any)
+			if !ok {
+				continue
+			}
+			server, ok := items[0].(map[string]any)
+			if !ok {
+				continue
+			}
 			server["address"] = ip
 		}
 	}
@@ -242,47 +310,76 @@ func (s *IsolatedBenchmarkStore) RecordIsolatedResult(ctx context.Context, runID
 	if runErr != nil {
 		status = "failed"
 		code = result.ErrorCode
-		if !validIsolatedErrorCode(code) { code = "sandbox_execution_failed" }
+		if !validIsolatedErrorCode(code) {
+			code = "sandbox_execution_failed"
+		}
 	}
 	if result.Duration < 0 || result.Duration > runner.DefaultLimits().Timeout {
 		return errors.New("pipeline: isolated benchmark duration is outside limits")
 	}
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil { return fmt.Errorf("pipeline: begin isolated result: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: begin isolated result: %w", err)
+	}
 	defer tx.Rollback(ctx)
 	var currentStatus string
 	err = tx.QueryRow(ctx, `SELECT status FROM test_runs WHERE id=$1::uuid AND config_id=$2::uuid FOR UPDATE`, runID, configID).Scan(&currentStatus)
-	if errors.Is(err, pgx.ErrNoRows) { return errors.New("pipeline: isolated test run does not match config") }
-	if err != nil { return fmt.Errorf("pipeline: lock isolated test run: %w", err) }
-	if currentStatus != "queued" && currentStatus != "running" { return errors.New("pipeline: isolated test run is no longer active") }
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errors.New("pipeline: isolated test run does not match config")
+	}
+	if err != nil {
+		return fmt.Errorf("pipeline: lock isolated test run: %w", err)
+	}
+	if currentStatus != "queued" && currentStatus != "running" {
+		return errors.New("pipeline: isolated test run is no longer active")
+	}
 	_, err = tx.Exec(ctx, `UPDATE test_runs SET status='running',started_at=COALESCE(started_at,now()) WHERE id=$1::uuid`, runID)
-	if err != nil { return fmt.Errorf("pipeline: start isolated test run: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: start isolated test run: %w", err)
+	}
 	_, err = tx.Exec(ctx, `DELETE FROM test_results WHERE run_id=$1::uuid AND config_id=$2::uuid AND stage='isolated_proxy'`, runID, configID)
-	if err != nil { return fmt.Errorf("pipeline: replace isolated result: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: replace isolated result: %w", err)
+	}
 	var latency any
-	if runErr == nil { latency = float64(result.Duration.Microseconds()) / 1000 }
+	if runErr == nil {
+		latency = float64(result.Duration.Microseconds()) / 1000
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO test_results(run_id,config_id,stage,status,latency_ms,error_code)
 		VALUES($1::uuid,$2::uuid,'isolated_proxy',$3,$4,NULLIF($5,''))`, runID, configID, status, latency, code)
-	if err != nil { return fmt.Errorf("pipeline: persist isolated result: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: persist isolated result: %w", err)
+	}
 	runStatus := "succeeded"
-	if runErr != nil { runStatus = "failed" }
+	if runErr != nil {
+		runStatus = "failed"
+	}
 	_, err = tx.Exec(ctx, `UPDATE test_runs SET status=$2,finished_at=now(),error_code=NULLIF($3,'') WHERE id=$1::uuid`, runID, runStatus, code)
-	if err != nil { return fmt.Errorf("pipeline: finish isolated test run: %w", err) }
-	if err := tx.Commit(ctx); err != nil { return fmt.Errorf("pipeline: commit isolated result: %w", err) }
+	if err != nil {
+		return fmt.Errorf("pipeline: finish isolated test run: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("pipeline: commit isolated result: %w", err)
+	}
 	return nil
 }
 
 func validIsolatedErrorCode(code string) bool {
-	if len(code) == 0 || len(code) > 64 { return false }
+	if len(code) == 0 || len(code) > 64 {
+		return false
+	}
 	for _, r := range code {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' { return false }
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
 	}
 	return true
 }
 
-
 func validIsolatedUUID(value string) bool {
-	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' { return false }
+	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
+		return false
+	}
 	decoded, err := hex.DecodeString(strings.ReplaceAll(value, "-", ""))
 	return err == nil && len(decoded) == 16
 }

@@ -66,7 +66,7 @@ func TestTCPProbePinsPublicResolvedAddress(t *testing.T) {
 	dialer := &fakeBenchmarkDialer{}
 	probe := TCPProbe{
 		Resolver: fakeBenchmarkResolver{addresses: []netip.Addr{netip.MustParseAddr("1.1.1.1")}},
-		Dialer: dialer, Timeout: time.Second,
+		Dialer:   dialer, Timeout: time.Second,
 	}
 	latency, code := probe.Measure(context.Background(), "node.example", 443)
 	if code != "" || latency < 0 || dialer.target != "1.1.1.1:443" {

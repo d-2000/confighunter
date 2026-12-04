@@ -86,6 +86,28 @@ services:
         ipv4_address: 172.31.0.2
     restart: unless-stopped
 
+  runner:
+    image: confighunter:${APP_VERSION:-local}
+    build: .
+    entrypoint: ["/app/runner"]
+    environment:
+      RUNNER_ADDR: 172.32.0.2:8093
+    networks:
+      runner_control:
+        ipv4_address: 172.32.0.2
+      egress_data:
+        ipv4_address: 172.31.0.3
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 1.0
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    restart: unless-stopped
+
   migrate:
     image: confighunter:${APP_VERSION:-local}
     build: .
@@ -136,3 +158,8 @@ networks:
     ipam:
       config:
         - subnet: 172.31.0.0/24
+  runner_control:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.32.0.0/24

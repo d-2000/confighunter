@@ -20,7 +20,7 @@ const (
 	maxConfigItems          = 1000
 	maxConfigLine           = 16 << 10
 	maxConfigBody           = 2 << 20
-	CanonicalizationVersion = 1
+	CanonicalizationVersion = 2
 )
 
 var supportedSchemes = map[string]bool{

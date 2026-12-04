@@ -18,7 +18,7 @@
 - [x] Web URL-list provider and read-only bulk preview with database duplicate detection.
 - [x] Atomic bulk source registration; registration does not automatically enqueue collection.
 - [x] Bounded GitHub API repository/tree search; candidate files are still fetched only by the guarded Collector.
-- [x] Telegram Bot API webhook ingestion for explicitly allowlisted channels, update deduplication, and private encrypted config import (initial implementation).
+- [ ] Telegram Bot API ingestion from explicitly allowlisted channels where the bot is a member.
 - [ ] Optional MTProto/TDLib adapter for public channel history using a dedicated service account, subject to explicit approval.
 
 ## P3 — Parsing and deduplication
@@ -58,7 +58,7 @@
 - [x] Read-only source batch preview and atomic batch registration APIs with duplicate/rejection reporting.
 - [x] Explicit, deduplicated refresh requests for GitHub/Web sources; Telegram and manual sources are rejected until their dedicated ingestion workflows exist.
 - [x] Source Manager PostgreSQL integration and HTTP authorization tests pass in CI (run 47323700356).\n- [x] Normalize GitHub blob URLs on single-source creation and distinguish batch validation from database persistence failures (PR #21 pending CI).
-- [x] Telegram Bot API webhook ingestion for explicitly allowlisted channels (initial implementation).
+- [ ] Telegram Bot API ingestion for explicitly allowlisted channels.
 - [ ] Admin panel login/setup screens and recovery-code handling UX.
 
 ## P4 — Controlled testing

@@ -75,7 +75,8 @@
 - [x] Add a separate authenticated isolated benchmark API producer, audit event, admin-console control, and explicit database profile migration; enqueueing remains disabled by default.
 - [x] Add the fail-closed runner control HTTP handler and private `cmd/runner` entrypoint; execution remains disabled.
 - [x] Document the target broker/sandbox trust boundary and record the current shared runner-control network as an isolation blocker.
-- [ ] Select and threat-model a rootless runtime mechanism that creates per-run sandboxes without exposing the Docker socket to application or engine containers.\n- [x] Add a disposable Rootless Docker probe for the proposed sandbox-only egress-data network attachment (diagnostic groundwork only; not a security certification).
+- [ ] Select and threat-model a rootless runtime mechanism that creates per-run sandboxes without exposing the Docker socket to application or engine containers.
+- [x] Add a disposable Rootless Docker probe for the proposed sandbox-only egress-data network attachment (diagnostic groundwork only; not a security certification).
 - [ ] Implement a disposable sandbox with only the egress-gateway data path; prove denial of control-plane, host, Docker API, metadata, alternate DNS, and private/link-local access on the exact Rootless Docker runtime.
 - [ ] Implement the SOCKS5-to-CONNECT adapter and trusted runner supervisor with bounded config/result handoff and full per-run cleanup.
 - [ ] Complete protocol translation for URI, TLS, transport, and advanced options; unsupported settings must continue to fail closed.

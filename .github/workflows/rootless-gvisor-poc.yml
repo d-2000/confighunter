@@ -1,0 +1,23 @@
+name: Rootless gVisor sandbox PoC
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gvisor-sandbox-poc:
+    # Dedicated disposable host: Rootless Docker with gVisor preinstalled.
+    # This workflow does not install packages or modify daemon configuration.
+    runs-on: [self-hosted, linux, rootless-docker, gvisor]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify Rootless Docker and registered runsc runtime
+        run: |
+          docker info
+          docker info --format '{{json .SecurityOptions}}' | grep -qi rootless
+          docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
+      - name: Run disposable gVisor topology PoC
+        run: bash ./ops/test-rootless-gvisor-sandbox.sh

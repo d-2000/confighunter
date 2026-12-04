@@ -1,11 +1,13 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/d-2000/confighunter/internal/auth"
+	"github.com/d-2000/confighunter/internal/discovery"
 )
 
 func TestSourceManagerRoutesAreProtected(t *testing.T) {

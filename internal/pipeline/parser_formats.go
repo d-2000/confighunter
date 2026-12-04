@@ -272,7 +272,7 @@ func validSingBoxCredentials(protocol string, fields map[string]any) bool {
 
 func parseLegacyShadowsocks(line string) (ParsedConfig, bool) {
 	u, err := url.Parse(line)
-	if err != nil || u == nil || u.Hostname() != "" {
+	if err != nil || u == nil || u.User != nil || u.Port() != "" {
 		return ParsedConfig{}, false
 	}
 	raw := strings.TrimPrefix(line, "ss://")

@@ -10,14 +10,14 @@ import (
 )
 
 type Worker struct {
-	queue             *Queue
-	processor         *Processor
-	logger            *slog.Logger
-	pollInterval      time.Duration
-	heartbeatInterval time.Duration
-	shutdownGrace     time.Duration
-	isolated          IsolatedExecutor
-	isolatedPlanBuilder IsolatedBenchmarkPlanBuilder
+	queue                *Queue
+	processor            *Processor
+	logger               *slog.Logger
+	pollInterval         time.Duration
+	heartbeatInterval    time.Duration
+	shutdownGrace        time.Duration
+	isolated             IsolatedExecutor
+	isolatedPlanBuilder  IsolatedBenchmarkPlanBuilder
 	isolatedResultWriter IsolatedBenchmarkResultWriter
 }
 

@@ -266,3 +266,9 @@ func decodeBenchmarkBase64(value string) ([]byte, bool) {
 	}
 	return nil, false
 }
+
+// ExtractBenchmarkEndpoint returns only the validated host and port needed for a bounded TCP probe.
+// Callers must still resolve the host, reject non-public addresses, and pin the dial to a validated IP.
+func ExtractBenchmarkEndpoint(payload []byte) (string, int, error) {
+	return extractBenchmarkEndpoint(payload)
+}

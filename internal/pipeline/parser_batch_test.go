@@ -52,3 +52,19 @@ func TestParseConfigBatchRejectsOversizedBodyAndMalformedBase64(t *testing.T) {
 		t.Fatal("expected malformed input rejection")
 	}
 }
+
+func TestVMessJSONFingerprintNormalizesHostAndPortRepresentations(t *testing.T) {
+	firstJSON := `{"v":"2","ps":"one","add":"NODE.EXAMPLE.org","port":"443","id":"11111111-1111-4111-8111-111111111111","net":"ws","tls":"tls","path":"/edge"}`
+	secondJSON := `{"v":"2","ps":"two","add":"node.example.org","port":443,"id":"11111111-1111-4111-8111-111111111111","net":"ws","tls":"tls","path":"/edge"}`
+	first, err := ParseConfigBatch([]byte("vmess://" + base64.StdEncoding.EncodeToString([]byte(firstJSON))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := ParseConfigBatch([]byte("vmess://" + base64.StdEncoding.EncodeToString([]byte(secondJSON))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Configs[0].Fingerprint != second.Configs[0].Fingerprint {
+		t.Fatal("VMess host case and numeric/string port representations must normalize identically")
+	}
+}

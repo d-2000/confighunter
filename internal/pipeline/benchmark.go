@@ -62,21 +62,19 @@ func (p TCPProbe) Measure(parent context.Context, host string, port int) (time.D
 			return 0, "destination_rejected"
 		}
 	}
-	target := net.JoinHostPort(addresses[0].Unmap().String(), strconv.Itoa(port))
-	dialer := p.Dialer
-	if dialer == nil {
-		dialer = &net.Dialer{Timeout: timeout}
-	}
+		dialer := p.Dialer
+	if dialer == nil { dialer = &net.Dialer{Timeout: timeout} }
 	started := time.Now()
-	conn, err := dialer.DialContext(ctx, "tcp", target)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return 0, "tcp_timeout"
-		}
-		return 0, "tcp_connect_failed"
+	var lastErr error
+	for _, addr := range addresses {
+		target := net.JoinHostPort(addr.Unmap().String(), strconv.Itoa(port))
+		conn, err := dialer.DialContext(ctx, "tcp", target)
+		if err == nil { _ = conn.Close(); return time.Since(started), "" }
+		lastErr = err
+		if ctx.Err() != nil { break }
 	}
-	_ = conn.Close()
-	return time.Since(started), ""
+	if errors.Is(lastErr, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) { return 0, "tcp_timeout" }
+	return 0, "tcp_connect_failed"
 }
 
 func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID string) error {
@@ -86,7 +84,7 @@ func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID
 		SELECT encrypted_payload, encryption_key_id FROM config_versions
 		WHERE config_id=$1::uuid ORDER BY created_at DESC, id DESC LIMIT 1`, configID).Scan(&ciphertext, &keyID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if failErr := p.failBenchmarkRun(ctx, testRunID); failErr != nil {
+		if failErr := p.failBenchmarkRun(ctx, testRunID, configID, "config_version_missing"); failErr != nil {
 			return fmt.Errorf("pipeline: mark missing-config benchmark failed: %w", failErr)
 		}
 		return permanentJobFailure("benchmark_config_not_found", errors.New("pipeline: config version not found"))
@@ -94,16 +92,19 @@ func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID
 	if err != nil {
 		return fmt.Errorf("pipeline: load benchmark config: %w", err)
 	}
+	if _, err := p.db.Exec(ctx, "UPDATE test_runs SET status='running', started_at=COALESCE(started_at,now()) WHERE id=$1::uuid AND status='queued'", testRunID); err != nil {
+		return fmt.Errorf("pipeline: start benchmark run: %w", err)
+	}
 	plain, err := p.envelope.OpenWithKeyID(keyID, ciphertext, []byte(configID))
 	if err != nil {
-		if failErr := p.failBenchmarkRun(ctx, testRunID); failErr != nil {
+		if failErr := p.failBenchmarkRun(ctx, testRunID, configID, "config_decrypt_failed"); failErr != nil {
 			return fmt.Errorf("pipeline: mark decrypt-failed benchmark: %w", failErr)
 		}
 		return permanentJobFailure("benchmark_config_decrypt_failed", errors.New("pipeline: config payload could not be decrypted"))
 	}
 	host, port, err := extractBenchmarkEndpoint(plain)
 	if err != nil {
-		if failErr := p.failBenchmarkRun(ctx, testRunID); failErr != nil {
+		if failErr := p.failBenchmarkRun(ctx, testRunID, configID, "endpoint_invalid"); failErr != nil {
 			return fmt.Errorf("pipeline: mark invalid-endpoint benchmark: %w", failErr)
 		}
 		return permanentJobFailure("benchmark_endpoint_invalid", err)
@@ -111,9 +112,6 @@ func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID
 	latency, errorCode := (TCPProbe{}).Measure(ctx, host, port)
 	if ctx.Err() != nil {
 		return ctx.Err()
-	}
-	if _, err := p.db.Exec(ctx, "UPDATE test_runs SET status='running', started_at=COALESCE(started_at,now()) WHERE id=$1::uuid AND status='queued'", testRunID); err != nil {
-		return fmt.Errorf("pipeline: start benchmark run: %w", err)
 	}
 	resultStatus := "success"
 	var latencyValue any
@@ -149,13 +147,17 @@ func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID
 	return nil
 }
 
-func (p *Processor) failBenchmarkRun(ctx context.Context, testRunID string) error {
-	_, err := p.db.Exec(ctx, `UPDATE test_runs SET status='failed', finished_at=now()
-		WHERE id=$1::uuid AND status IN ('queued','running')`, testRunID)
-	if err != nil {
-		return fmt.Errorf("pipeline: mark benchmark run failed: %w", err)
-	}
-	return nil
+func (p *Processor) failBenchmarkRun(ctx context.Context, testRunID, configID, code string) error {
+	tx, err := p.db.Begin(ctx)
+	if err != nil { return fmt.Errorf("pipeline: begin failed benchmark persistence: %w", err) }
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `INSERT INTO test_results(run_id,config_id,stage,status,error_code)
+		SELECT $1::uuid,id,'tcp_connect','failed',$3 FROM configs WHERE id=$2::uuid`, testRunID, configID, code)
+	if err != nil { return fmt.Errorf("pipeline: persist failed benchmark result: %w", err) }
+	_, err = tx.Exec(ctx, `UPDATE test_runs SET status='failed',started_at=COALESCE(started_at,now()),finished_at=now(),error_code=$2
+		WHERE id=$1::uuid AND status IN ('queued','running')`, testRunID, code)
+	if err != nil { return fmt.Errorf("pipeline: mark benchmark run failed: %w", err) }
+	return tx.Commit(ctx)
 }
 
 func extractBenchmarkEndpoint(payload []byte) (string, int, error) {

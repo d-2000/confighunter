@@ -87,8 +87,8 @@ func (h BenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark queue unavailable")
 		return
 	}
-	err = tx.QueryRow(r.Context(), `INSERT INTO test_runs(probe_id,profile,engine,started_at,status,region)
-		VALUES(NULL,'quick','tcp-connect-v1',NULL,'queued','external') RETURNING id::text`).Scan(&runID)
+	err = tx.QueryRow(r.Context(), `INSERT INTO test_runs(config_id,probe_id,profile,engine,started_at,status,region)
+		VALUES($1::uuid,NULL,'quick','tcp-connect-v1',NULL,'queued','external') RETURNING id::text`).Scan(&runID)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark run could not be created")
 		return
@@ -120,10 +120,10 @@ func (h BenchmarkHandler) list(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusServiceUnavailable, "benchmark manager is unavailable")
 		return
 	}
-	rows, err := h.DB.Query(r.Context(), `SELECT tr.id::text,tr.profile,tr.engine,tr.status,tr.region,tr.started_at,tr.finished_at,
+	rows, err := h.DB.Query(r.Context(), `SELECT tr.id::text,tr.profile,tr.engine,tr.status,tr.region,tr.started_at,tr.finished_at,tr.error_code,
 		rs.stage,rs.status,rs.latency_ms,rs.error_code,rs.measured_at
-		FROM test_runs tr JOIN test_results rs ON rs.run_id=tr.id
-		WHERE rs.config_id::text=$1 ORDER BY tr.started_at DESC LIMIT 20`, r.PathValue("id"))
+		FROM test_runs tr LEFT JOIN test_results rs ON rs.run_id=tr.id AND rs.config_id::text=$1
+		WHERE tr.config_id::text=$1 ORDER BY tr.started_at DESC NULLS LAST, tr.finished_at DESC NULLS LAST LIMIT 20`, r.PathValue("id"))
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark results unavailable")
 		return
@@ -132,15 +132,16 @@ func (h BenchmarkHandler) list(w http.ResponseWriter, r *http.Request) {
 	items := make([]map[string]any, 0)
 	for rows.Next() {
 		var id, profile, engine, status, region string
-		var started, finished, stage, resultStatus, latency, errorCode, measured any
-		if err := rows.Scan(&id, &profile, &engine, &status, &region, &started, &finished, &stage, &resultStatus, &latency, &errorCode, &measured); err != nil {
+		var started, finished, runError, stage, resultStatus, latency, errorCode, measured any
+		if err := rows.Scan(&id, &profile, &engine, &status, &region, &started, &finished, &runError, &stage, &resultStatus, &latency, &errorCode, &measured); err != nil {
 			writeAuthError(w, http.StatusInternalServerError, "benchmark results unavailable")
 			return
 		}
 		items = append(items, map[string]any{
 			"id": id, "profile": profile, "engine": engine, "status": status, "region": region,
 			"started_at": started, "finished_at": finished, "stage": stage,
-			"result_status": resultStatus, "latency_ms": latency, "error_code": errorCode, "measured_at": measured,
+			"result_status": resultStatus, "latency_ms": latency, "error_code": errorCode,
+			"run_error_code": runError, "measured_at": measured,
 		})
 	}
 	if err := rows.Err(); err != nil {

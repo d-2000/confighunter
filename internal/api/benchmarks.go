@@ -35,10 +35,11 @@ func (h BenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 	if input.Profile == "" {
 		input.Profile = "quick"
 	}
-	if input.Profile != "quick" {
-		writeAuthError(w, http.StatusUnprocessableEntity, "only the quick TCP-connect profile is available in this phase")
+	if input.Profile != "quick" && input.Profile != "standard" && input.Profile != "deep" {
+		writeAuthError(w, http.StatusUnprocessableEntity, "profile must be quick, standard, or deep")
 		return
 	}
+	dedupeKey := "benchmark:" + r.PathValue("id") + ":" + input.Profile
 	session, ok := AdminSessionFromContext(r.Context())
 	if !ok {
 		writeAuthError(w, http.StatusUnauthorized, "authentication required")
@@ -72,14 +73,14 @@ func (h BenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 	var jobID, runID string
 	err = tx.QueryRow(r.Context(), `SELECT id::text,payload->>'test_run_id' FROM jobs
 		WHERE job_type='benchmark_tcp' AND status IN ('queued','running') AND dedupe_key=$1 LIMIT 1`,
-		"benchmark:"+configID+":quick").Scan(&jobID, &runID)
+		dedupeKey).Scan(&jobID, &runID)
 	if err == nil {
 		if err := tx.Commit(r.Context()); err != nil {
 			writeAuthError(w, http.StatusInternalServerError, "benchmark request could not be confirmed")
 			return
 		}
 		writeJSON(w, http.StatusAccepted, map[string]string{
-			"job_id": jobID, "test_run_id": runID, "status": "already_queued", "profile": "quick",
+			"job_id": jobID, "test_run_id": runID, "status": "already_queued", "profile": input.Profile,
 		})
 		return
 	}
@@ -88,7 +89,7 @@ func (h BenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = tx.QueryRow(r.Context(), `INSERT INTO test_runs(config_id,probe_id,profile,engine,started_at,status,region)
-		VALUES($1::uuid,NULL,'quick','tcp-connect-v1',NULL,'queued','external') RETURNING id::text`, configID).Scan(&runID)
+		VALUES($1::uuid,NULL,$2,'tcp-connect-v1',NULL,'queued','external') RETURNING id::text`, configID, input.Profile).Scan(&runID)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark run could not be created")
 		return
@@ -96,12 +97,12 @@ func (h BenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 	payload, _ := json.Marshal(map[string]string{"config_id": configID, "test_run_id": runID})
 	err = tx.QueryRow(r.Context(), `INSERT INTO jobs(job_type,status,payload,queue_name,priority,max_attempts,dedupe_key)
 		VALUES('benchmark_tcp','queued',$1,'benchmark',0,2,$2) RETURNING id::text`,
-		payload, "benchmark:"+configID+":quick").Scan(&jobID)
+		payload, dedupeKey).Scan(&jobID)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark job could not be queued")
 		return
 	}
-	_, err = tx.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'benchmark.requested',jsonb_build_object('config_id',$2,'test_run_id',$3,'profile','quick'))", session.Username, configID, runID)
+	_, err = tx.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'benchmark.requested',jsonb_build_object('config_id',$2,'test_run_id',$3,'profile',$4))", session.Username, configID, runID, input.Profile)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark audit failed")
 		return
@@ -111,7 +112,7 @@ func (h BenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{
-		"job_id": jobID, "test_run_id": runID, "status": "queued", "profile": "quick",
+		"job_id": jobID, "test_run_id": runID, "status": "queued", "profile": input.Profile,
 	})
 }
 

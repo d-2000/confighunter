@@ -41,4 +41,3 @@ func NewRecoveryCodes() ([]string, [][]byte, error) {
 	}
 	return codes, hashes, nil
 }
-

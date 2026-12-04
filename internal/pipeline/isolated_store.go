@@ -365,12 +365,8 @@ func (s *IsolatedBenchmarkStore) RecordIsolatedResult(ctx context.Context, runID
 	if err != nil {
 		return fmt.Errorf("pipeline: replace isolated result: %w", err)
 	}
-	var latency any
-	if runErr == nil {
-		latency = float64(result.Duration.Microseconds()) / 1000
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO test_results(run_id,config_id,stage,status,latency_ms,error_code)
-		VALUES($1::uuid,$2::uuid,'isolated_proxy',$3,$4,NULLIF($5,''))`, runID, configID, status, latency, code)
+	_, err = tx.Exec(ctx, `INSERT INTO test_results(run_id,config_id,stage,status,error_code,execution_duration_ms)
+		VALUES($1::uuid,$2::uuid,'isolated_proxy',$3,NULLIF($4,''),$5)`, runID, configID, status, code, result.Duration.Milliseconds())
 	if err != nil {
 		return fmt.Errorf("pipeline: persist isolated result: %w", err)
 	}

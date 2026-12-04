@@ -52,17 +52,26 @@ func TOTPProvisioningURI(issuer, account, secret string) (string, error) {
 
 // VerifyTOTP implements RFC 6238 with a one-step clock-skew window.
 func VerifyTOTP(secret, code string, now time.Time) bool {
+	_, ok := VerifyTOTPAt(secret, code, now)
+	return ok
+}
+
+// VerifyTOTPAt returns the matching time-step so a database update can reject
+// replayed codes atomically across multiple server replicas.
+func VerifyTOTPAt(secret, code string, now time.Time) (int64, bool) {
 	raw, err := decodeTOTPSecret(secret)
 	if err != nil || len(code) != totpDigits {
-		return false
+		return 0, false
 	}
+	current := now.Unix() / int64(totpPeriod/time.Second)
 	for _, delta := range []int64{-1, 0, 1} {
-		expected := totpCode(raw, now.Unix()/int64(totpPeriod/time.Second)+delta)
+		step := current + delta
+		expected := totpCode(raw, step)
 		if subtle.ConstantTimeCompare([]byte(expected), []byte(code)) == 1 {
-			return true
+			return step, true
 		}
 	}
-	return false
+	return 0, false
 }
 
 func decodeTOTPSecret(secret string) ([]byte, error) {

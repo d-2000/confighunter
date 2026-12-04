@@ -36,7 +36,7 @@ Accepted input:
 
 Parsing is pure: it does not execute configs, resolve hosts, or make network connections. Each item returns protocol, canonical payload bytes, and SHA-256 fingerprint. Batch reporting includes total items, accepted, duplicate, and rejected counts. Unsupported outbounds are counted as rejected; fully invalid batches fail closed.
 
-Canonicalization normalizes protocol and DNS hostname case, removes URI fragments and presentation-only tags/remarks from identity, and uses deterministic JSON marshaling. Transport/security settings are preserved. Future semantic changes require a canonicalization version increment and regression fixtures.
+Canonicalization normalizes protocol and DNS hostname case, removes URI fragments and presentation-only tags/remarks from identity, and uses deterministic JSON marshaling. Transport/security settings are preserved. Canonicalization version 2 records the new endpoint/port normalization and Xray/sing-box JSON canonical forms. Future semantic changes require another version increment and regression fixtures.
 
 Limits: body <= 2 MiB, line <= 16 KiB, and <= 1,000 unique configs. Base64 decoding is bounded.
 

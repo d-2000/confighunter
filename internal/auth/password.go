@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -44,16 +45,19 @@ func VerifyPassword(encoded, password string) (bool, error) {
 	if len(parts) != 6 || parts[1] != "argon2id" || parts[2] != "v=19" {
 		return false, ErrInvalidPasswordHash
 	}
-	var memory uint32
-	var iterations uint32
-	var parallelism uint8
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &iterations, &parallelism); err != nil ||
-		memory < 8*1024 || memory > 256*1024 || iterations < 1 || iterations > 10 ||
-		parallelism < 1 || parallelism > 8 {
+	params := strings.Split(parts[3], ",")
+	if len(params) != 3 || params[0] != "m=65536" || params[1] != "t=3" || params[2] != "p=2" {
 		return false, ErrInvalidPasswordHash
 	}
+	memory64, err := strconv.ParseUint(strings.TrimPrefix(params[0], "m="), 10, 32)
+	if err != nil { return false, ErrInvalidPasswordHash }
+	iterations64, err := strconv.ParseUint(strings.TrimPrefix(params[1], "t="), 10, 32)
+	if err != nil { return false, ErrInvalidPasswordHash }
+	parallelism64, err := strconv.ParseUint(strings.TrimPrefix(params[2], "p="), 10, 8)
+	if err != nil { return false, ErrInvalidPasswordHash }
+	memory, iterations, parallelism := uint32(memory64), uint32(iterations64), uint8(parallelism64)
 	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
-	if err != nil || len(salt) < 16 || len(salt) > 64 {
+	if err != nil || len(salt) != argonSaltBytes {
 		return false, ErrInvalidPasswordHash
 	}
 	expected, err := base64.RawStdEncoding.DecodeString(parts[5])

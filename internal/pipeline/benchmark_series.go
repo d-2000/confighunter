@@ -50,9 +50,7 @@ func (p TCPProbe) MeasureRepeated(ctx context.Context, host string, port, attemp
 			timer := time.NewTimer(interval)
 			select {
 			case <-ctx.Done():
-				if !timer.Stop() {
-					<-timer.C
-				}
+				timer.Stop()
 				return summarizeTCPMeasurements(samples, attempts, "cancelled")
 			case <-timer.C:
 			}

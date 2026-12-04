@@ -44,15 +44,19 @@ func (m *Manager) Preview(body []byte) (ImportReport, error) {
 		return ImportReport{}, errors.New("configmanager: manager is not initialized")
 	}
 	parsed, err := pipeline.ParseConfigBatch(body)
+	report := ImportReport{TotalLines: parsed.TotalLines, Accepted: parsed.Accepted,
+		Duplicates: parsed.Duplicates, Rejected: parsed.Rejected, New: parsed.Accepted}
 	if err != nil {
-		return ImportReport{}, err
+		return report, err
 	}
-	return ImportReport{TotalLines: parsed.TotalLines, Accepted: parsed.Accepted,
-		Duplicates: parsed.Duplicates, Rejected: parsed.Rejected, New: parsed.Accepted}, nil
+	return report, nil
 }
 
 // PreviewContext is read-only and adds database-level duplicate detection.
 func (m *Manager) PreviewContext(ctx context.Context, body []byte) (ImportReport, error) {
+	if m == nil || m.db == nil {
+		return ImportReport{}, errors.New("configmanager: manager is not initialized")
+	}
 	report, err := m.Preview(body)
 	if err != nil {
 		return report, err

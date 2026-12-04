@@ -70,7 +70,7 @@ func (f *fakeSandboxRuntime) Remove(ctx context.Context, _ SandboxHandle) error 
 	return f.removeErr
 }
 
-func newFakeBroker(t *testing.T, runtime *fakeSandboxRuntime) *BrokerExecutor {
+func newFakeBroker(t *testing.T, runtime SandboxRuntime) *BrokerExecutor {
 	t.Helper()
 	broker, err := NewBrokerExecutor(runtime)
 	if err != nil {

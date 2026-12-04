@@ -196,7 +196,6 @@ func (s SandboxSpec) String() string {
 	return fmt.Sprintf("sandbox-spec{engine:%s,target:%s:%d}", s.Engine, s.TargetIP, s.TargetPort)
 }
 
-
 // Runtime cleanup is isolated from panics so one broken cleanup method does
 // not prevent the broker from attempting the other cleanup operation.
 func safeTerminate(runtime SandboxRuntime, ctx context.Context, handle SandboxHandle) (err error) {

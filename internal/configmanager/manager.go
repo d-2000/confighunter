@@ -24,6 +24,8 @@ type ImportReport struct {
 	Accepted   int
 	Duplicates int
 	Rejected   int
+	Existing   int
+	New        int
 	Imported   int
 }
 
@@ -35,7 +37,8 @@ func New(db *pgxpool.Pool, envelope *pipeline.Envelope) (*Manager, error) {
 }
 
 // Preview parses an import without writing to the database or retaining the
-// submitted payload. The caller must ask for explicit confirmation separately.
+// submitted payload. It reports in-batch duplicates; use PreviewContext when
+// the caller also needs to distinguish configs already stored in the database.
 func (m *Manager) Preview(body []byte) (ImportReport, error) {
 	if m == nil {
 		return ImportReport{}, errors.New("configmanager: manager is not initialized")
@@ -45,7 +48,40 @@ func (m *Manager) Preview(body []byte) (ImportReport, error) {
 		return ImportReport{}, err
 	}
 	return ImportReport{TotalLines: parsed.TotalLines, Accepted: parsed.Accepted,
-		Duplicates: parsed.Duplicates, Rejected: parsed.Rejected}, nil
+		Duplicates: parsed.Duplicates, Rejected: parsed.Rejected, New: parsed.Accepted}, nil
+}
+
+// PreviewContext is read-only and adds database-level duplicate detection.
+func (m *Manager) PreviewContext(ctx context.Context, body []byte) (ImportReport, error) {
+	report, err := m.Preview(body)
+	if err != nil {
+		return report, err
+	}
+	parsed, err := pipeline.ParseConfigBatch(body)
+	if err != nil {
+		return report, err
+	}
+	fingerprints := make([]string, 0, len(parsed.Configs))
+	for _, cfg := range parsed.Configs {
+		fingerprints = append(fingerprints, cfg.Fingerprint)
+	}
+	rows, err := m.db.Query(ctx, `SELECT fingerprint FROM configs WHERE fingerprint = ANY($1)`, fingerprints)
+	if err != nil {
+		return ImportReport{}, fmt.Errorf("configmanager: preview existing configs: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var fingerprint string
+		if err := rows.Scan(&fingerprint); err != nil {
+			return ImportReport{}, fmt.Errorf("configmanager: scan existing config: %w", err)
+		}
+		report.Existing++
+	}
+	if err := rows.Err(); err != nil {
+		return ImportReport{}, fmt.Errorf("configmanager: iterate existing configs: %w", err)
+	}
+	report.New = report.Accepted - report.Existing
+	return report, nil
 }
 
 // Import reparses and persists the batch atomically. Manual entries are linked
@@ -90,6 +126,15 @@ func (m *Manager) Import(ctx context.Context, body []byte) (ImportReport, error)
 		}
 		if _, err := hex.DecodeString(cfg.Fingerprint); err != nil {
 			return report, errors.New("configmanager: parser returned an invalid fingerprint")
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM configs WHERE fingerprint=$1)`, cfg.Fingerprint).Scan(&exists); err != nil {
+			return report, fmt.Errorf("configmanager: check existing config: %w", err)
+		}
+		if exists {
+			report.Existing++
+		} else {
+			report.New++
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO configs

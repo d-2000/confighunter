@@ -1,6 +1,6 @@
 # Administrator authentication
 
-Status: backend authentication, reusable administrator authorization middleware, and protected Config Manager APIs are implemented. Admin UI and additional Source Manager APIs remain follow-up work. Nothing is deployed or provisioned on the VPS.
+Status: backend authentication, protected Config/Source/Telegram/Job APIs, and an embedded administrator web console are implemented in the repository. Nothing is deployed or provisioned on the VPS.
 
 ## Security model
 
@@ -62,6 +62,10 @@ In production, the server refuses to start if either setting is absent or the ke
 - Do not expose management routes until reusable authorization middleware, complete repository operations, and PostgreSQL end-to-end security tests are in place.
 - Admin disable/password reset/recovery-code regeneration must revoke all active sessions when those management flows are implemented.
 - No credentials, real TOTP secret, recovery codes, or production key material belong in GitHub Actions logs or repository files.
+
+## Administrator web console
+
+The embedded Persian interface is served at `/` by the Go server. It uses same-origin fetch requests, the existing session cookie, and the CSRF cookie/header pair. It provides login, one-time setup confirmation, one-time recovery-code display, Source Manager operations, Config import preview/confirmation, Telegram channel allowlisting, and read-only job status. Static assets are embedded in the binary; no CDN or frontend build service is required. The initial administrator still must be created with the local TTY-only `bootstrap-admin` command. The UI does not expose config payloads, connection links, session tokens, or job payloads.
 
 ## Remaining verification
 

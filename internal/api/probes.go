@@ -235,6 +235,7 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	var jobID, rawPayload, leaseToken string
+	var attempts int
 	err = tx.QueryRow(r.Context(), `WITH candidate AS (
 		SELECT id FROM jobs WHERE probe_id=$1::uuid AND queue_name='probe' AND job_type='probe_tcp'
 			AND status='queued' AND available_at<=now()
@@ -242,7 +243,7 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 	) UPDATE jobs j SET status='running',attempts=attempts+1,lease_owner='probe:'||$1,
 		lease_token=gen_random_uuid(),lease_until=now()+interval '2 minutes',started_at=COALESCE(started_at,now()),updated_at=now()
 		FROM candidate c WHERE j.id=c.id
-		RETURNING j.id::text,j.payload::text,j.lease_token::text`, id).Scan(&jobID, &rawPayload, &leaseToken)
+		RETURNING j.id::text,j.payload::text,j.lease_token::text,j.attempts`, id).Scan(&jobID, &rawPayload, &leaseToken, &attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.Commit(r.Context()); err != nil {
 			writeAuthError(w, http.StatusInternalServerError, "probe queue unavailable")
@@ -261,7 +262,16 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusInternalServerError, "probe task payload is invalid")
 		return
 	}
-	if _, err := tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,'claimed',$2,'{}'::jsonb)", jobID, "probe:"+id); err != nil {
+	tag, err := tx.Exec(r.Context(), "UPDATE test_runs SET status='running',started_at=COALESCE(started_at,now()) WHERE id=$1::uuid AND config_id=$2::uuid AND probe_id=$3::uuid AND status='queued'", payload.TestRunID, payload.ConfigID, id)
+	if err != nil || tag.RowsAffected() != 1 {
+		writeAuthError(w, http.StatusConflict, "probe task does not match a queued run assigned to this probe")
+		return
+	}
+	if _, err := tx.Exec(r.Context(), "INSERT INTO job_attempts(job_id,attempt_number,worker_id) VALUES($1::uuid,$2,$3)", jobID, attempts, "probe:"+id); err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe attempt could not be recorded")
+		return
+	}
+	if _, err := tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,'claimed',$2,jsonb_build_object('attempt',$3::int))", jobID, "probe:"+id, attempts); err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe task could not be claimed")
 		return
 	}
@@ -270,7 +280,7 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"job": map[string]string{"id": jobID, "lease_token": leaseToken, "config_id": payload.ConfigID, "test_run_id": payload.TestRunID, "lease_seconds": "120"}})
+	writeJSON(w, http.StatusOK, map[string]any{"job": map[string]string{"id": jobID, "lease_token": leaseToken, "config_id": payload.ConfigID, "test_run_id": payload.TestRunID, "lease_seconds": 120}})
 }
 
 func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {
@@ -336,6 +346,11 @@ func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {
 		WHERE id=$1::uuid AND status='running' AND lease_token=$2::uuid AND lease_until>now()`, r.PathValue("id"), strings.TrimSpace(r.Header.Get("X-Probe-Lease")))
 	if err != nil || tag.RowsAffected() != 1 {
 		writeAuthError(w, http.StatusConflict, "probe job lease expired before completion")
+		return
+	}
+	_, err = tx.Exec(r.Context(), "UPDATE job_attempts SET finished_at=now(),outcome='succeeded',error_code=NULLIF($1,'') WHERE job_id=$2::uuid AND worker_id=$3 AND finished_at IS NULL", input.ErrorCode, r.PathValue("id"), "probe:"+id)
+	if err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe attempt could not be finalized")
 		return
 	}
 	_, err = tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,'succeeded',$2,jsonb_build_object('region',$3))", r.PathValue("id"), "probe:"+id, region)

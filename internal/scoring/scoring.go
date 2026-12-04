@@ -13,20 +13,20 @@ import (
 )
 
 const (
-	ScoreVersion       = 1
+	ScoreVersion        = 1
 	MinimumObservations = 3
 	ObservationTarget   = 10
 )
 
 type ConfigScore struct {
-	ConfigID        string         `json:"config_id"`
-	Region          string         `json:"region"`
-	Score           *float64       `json:"score"`
-	Confidence      float64        `json:"confidence"`
-	Status          string         `json:"status"`
-	Observations    int            `json:"observations"`
-	CalculatedAt    time.Time      `json:"calculated_at"`
-	Components      map[string]any `json:"components"`
+	ConfigID     string         `json:"config_id"`
+	Region       string         `json:"region"`
+	Score        *float64       `json:"score"`
+	Confidence   float64        `json:"confidence"`
+	Status       string         `json:"status"`
+	Observations int            `json:"observations"`
+	CalculatedAt time.Time      `json:"calculated_at"`
+	Components   map[string]any `json:"components"`
 }
 
 type SourceScore struct {
@@ -51,11 +51,11 @@ type ConfigInput struct {
 }
 
 type SourceInput struct {
-	SourceID       string
-	Observations   int
-	SuccessRate    float64
-	UniqueConfigs  int
-	LastFetchedAt  time.Time
+	SourceID      string
+	Observations  int
+	SuccessRate   float64
+	UniqueConfigs int
+	LastFetchedAt time.Time
 }
 
 func CalculateConfig(in ConfigInput, now time.Time) ConfigScore {
@@ -67,8 +67,8 @@ func CalculateConfig(in ConfigInput, now time.Time) ConfigScore {
 			"median_latency_ms": in.MedianLatency,
 			"average_jitter_ms": in.AverageJitter,
 			"latency_available": in.HasLatency,
-			"jitter_available": in.HasJitter,
-			"reliability_pct": clamp(in.Reliability, 0, 100),
+			"jitter_available":  in.HasJitter,
+			"reliability_pct":   clamp(in.Reliability, 0, 100),
 		},
 	}
 	if in.Observations <= 0 || in.LastMeasuredAt.IsZero() {
@@ -113,7 +113,7 @@ func CalculateSource(in SourceInput, now time.Time) SourceScore {
 		Observations: in.Observations, CalculatedAt: now.UTC(),
 		Components: map[string]any{
 			"fetch_success_rate_pct": clamp(in.SuccessRate, 0, 100),
-			"unique_configs": in.UniqueConfigs,
+			"unique_configs":         in.UniqueConfigs,
 		},
 	}
 	if in.Observations <= 0 || in.LastFetchedAt.IsZero() {

@@ -280,7 +280,7 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"job": map[string]string{"id": jobID, "lease_token": leaseToken, "config_id": payload.ConfigID, "test_run_id": payload.TestRunID, "lease_seconds": 120}})
+	writeJSON(w, http.StatusOK, map[string]any{"job": map[string]any{"id": jobID, "lease_token": leaseToken, "config_id": payload.ConfigID, "test_run_id": payload.TestRunID, "lease_seconds": 120}})
 }
 
 func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {

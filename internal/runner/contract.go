@@ -111,7 +111,7 @@ type Service struct {
 	executor Executor
 }
 
-func isNilExecutor(executor Executor) bool {
+func isNilExecutor(executor any) bool {
 	if executor == nil {
 		return true
 	}

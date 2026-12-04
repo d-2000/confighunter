@@ -72,7 +72,9 @@
 - [x] Add the gateway runtime with split private listeners and separate internal Compose control/data networks.
 - [ ] Wire worker-to-gateway grant delivery into benchmark jobs.
 - [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
-- [ ] Implement runner service, process lifecycle supervisor, and generated Xray/sing-box configuration.
+- [x] Add a fail-closed runner control HTTP handler and private `cmd/runner` entrypoint; execution remains disabled without a sandbox executor.
+- [ ] Wire the runner control service into Compose and the worker lifecycle; enforce live one-run/one-grant validation.
+- [ ] Implement runner process lifecycle supervisor and generated Xray/sing-box configuration.
 - [ ] Add rootless-network non-bypass tests on a disposable host before enabling engine execution.
 - [x] Basic TCP endpoint reachability and latency measurement from the external control-plane worker.
 - [x] Admin Config Manager controls to enqueue quick TCP tests and inspect metadata-only results.

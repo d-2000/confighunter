@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/d-2000/confighunter/internal/runner"
 )
@@ -50,7 +51,7 @@ func (w *Worker) processIsolatedBenchmark(ctx context.Context, payload json.RawM
 	if err := decoder.Decode(&input); err != nil || input.ConfigID == "" || input.TestRunID == "" {
 		return permanentJobFailure("invalid_job_payload", errors.New("pipeline: invalid benchmark_isolated payload"))
 	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, context.Canceled) && err == nil {
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return permanentJobFailure("invalid_job_payload", errors.New("pipeline: trailing benchmark_isolated payload"))
 	}
 	plan, err := w.isolatedPlanBuilder.BuildIsolatedPlan(ctx, input.ConfigID)

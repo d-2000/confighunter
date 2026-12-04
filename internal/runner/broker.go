@@ -111,6 +111,9 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 	// while cleanup is in progress.
 	b.runMu.Lock()
 	defer b.runMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Result{ErrorCode: "execution_canceled"}, err
+	}
 	if b.State() == BrokerUnhealthy {
 		return Result{ErrorCode: "broker_unhealthy"}, ErrBrokerUnhealthy
 	}

@@ -16,8 +16,9 @@ func NewOpaqueToken() (raw string, digest []byte, err error) {
 	if _, err := rand.Read(value); err != nil {
 		return "", nil, fmt.Errorf("auth: generate opaque token: %w", err)
 	}
-	sum := sha256.Sum256(value)
-	return base64.RawURLEncoding.EncodeToString(value), sum[:], nil
+	raw = base64.RawURLEncoding.EncodeToString(value)
+	sum := sha256.Sum256([]byte(raw))
+	return raw, sum[:], nil
 }
 
 func HashRecoveryCode(code string) []byte {
@@ -36,8 +37,9 @@ func NewRecoveryCodes() ([]string, [][]byte, error) {
 			return nil, nil, fmt.Errorf("auth: generate recovery code: %w", err)
 		}
 		code := strings.ToUpper(hex.EncodeToString(value))
-		codes = append(codes, code[:5]+"-"+code[5:10]+"-"+code[10:15]+"-"+code[15:])
-		hashes = append(hashes, HashRecoveryCode(code))
+		formatted := code[:5] + "-" + code[5:10] + "-" + code[10:15] + "-" + code[15:]
+		codes = append(codes, formatted)
+		hashes = append(hashes, HashRecoveryCode(formatted))
 	}
 	return codes, hashes, nil
 }

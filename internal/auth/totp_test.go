@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"testing"
 	"time"
 )
@@ -42,6 +43,9 @@ func TestNewTOTPSecretAndRecoveryCodes(t *testing.T) {
 	for i, code := range codes {
 		if len(code) != 23 || len(hashes[i]) != 32 {
 			t.Fatalf("invalid recovery code shape: %q", code)
+		}
+		if !bytes.Equal(hashes[i], HashRecoveryCode(code)) {
+			t.Fatalf("recovery code %d hash does not match displayed code", i)
 		}
 	}
 }

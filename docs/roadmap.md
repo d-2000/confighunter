@@ -38,9 +38,22 @@
 - [x] Transactional manual-import service reusing the existing encryption envelope.
 - [x] Database-level duplicate reporting in import preview and import results.
 - [ ] Config list/detail/edit/status/metadata APIs.
-- [x] Admin authentication schema and tested security primitives: Argon2id password hashes, RFC 6238 TOTP, recovery codes, opaque token digests, and TOTP replay counter.
-- [ ] First-admin bootstrap CLI, encrypted TOTP enrollment, login/session/CSRF HTTP flows, persistent rate limiting, and admin authorization middleware.
 - [ ] Bulk import preview/confirmation UI and audit integration.
+
+## P3.8 — Administrator authentication
+- [x] Administrator, recovery-code, session, bootstrap-token, and login-attempt schema (migration 000006).
+- [x] Argon2id password hashing and strict hash validation.
+- [x] RFC 6238 TOTP generation/verification and Google Authenticator/Aegis provisioning URI.
+- [x] AES-256-GCM encrypted TOTP secret storage using the existing external keyring and admin UUID as associated data.
+- [x] One-time bootstrap CLI; interactive password entry with terminal echo disabled.
+- [x] One-time bootstrap confirmation, atomic TOTP replay protection, and ten single-use recovery codes.
+- [x] Password + TOTP/recovery-code login, opaque database-digest sessions, HttpOnly/SameSite cookies, and logout revocation.
+- [x] CSRF token validation, same-origin JSON request checks, and persistent username/IP login throttling.
+- [x] Production server keyring requirement and read-only keyring mount; explicit ops-only bootstrap service.
+- [x] PostgreSQL integration coverage for one-time bootstrap/setup, TOTP replay, recovery-code single-use, session creation/revocation, CSRF, and persistent login throttling.
+- [ ] Concurrent bootstrap/login races, session expiry edge cases, and full security regression review.
+- [ ] Reusable administrator authorization middleware and protected Config Manager management APIs.
+- [ ] Admin panel login/setup screens and recovery-code handling UX.
 
 ## P4 — Controlled testing
 - [ ] Quick, standard, and deep profiles.

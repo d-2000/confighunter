@@ -94,10 +94,18 @@ jobs:
             .services["egress-gateway"].environment.EGRESS_DATA_ADDR == "172.31.0.2:8092" and
             .services.worker.networks.egress_control != null and
             .services.worker.networks.egress_data == null and
+            .services.runner.environment.RUNNER_ADDR == "172.32.0.2:8093" and
+            .services.runner.networks.runner_control.ipv4_address == "172.32.0.2" and
+            .services.runner.networks.egress_data.ipv4_address == "172.31.0.3" and
+            .services.runner.networks.default == null and
+            .services.runner.volumes == null and
+            .services.runner.environment.CONFIG_ENCRYPTION_KEYS_FILE == null and
+            .services.runner.environment.EGRESS_HMAC_KEY_FILE == null and
             .services["egress-gateway"].networks.egress_control.ipv4_address == "172.30.0.2" and
             .services["egress-gateway"].networks.egress_data.ipv4_address == "172.31.0.2" and
             .networks.egress_control.internal == true and
-            .networks.egress_data.internal == true
+            .networks.egress_data.internal == true and
+            .networks.runner_control.internal == true
           ' >/dev/null
           unset EGRESS_HMAC_KEY_HOST_PATH
           docker compose config --quiet

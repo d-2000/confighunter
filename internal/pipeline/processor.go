@@ -126,7 +126,8 @@ func (p *Processor) persistConfig(ctx context.Context, tx pgx.Tx, sourceID, snap
 	_, err := tx.Exec(ctx, `
 		INSERT INTO configs (protocol, fingerprint, status, fingerprint_algorithm, canonicalization_version, first_seen_at, last_seen_at)
 		VALUES ($1, $2, 'candidate', 'sha256', $3, now(), now())
-		ON CONFLICT (fingerprint) DO UPDATE SET last_seen_at = now()`,
+		ON CONFLICT (fingerprint) DO UPDATE SET
+			last_seen_at = now(), canonicalization_version = GREATEST(configs.canonicalization_version, EXCLUDED.canonicalization_version)`,
 		cfg.Protocol, cfg.Fingerprint, CanonicalizationVersion)
 	if err != nil {
 		return fmt.Errorf("pipeline: upsert config: %w", err)

@@ -301,8 +301,8 @@ func parseLegacyShadowsocks(line string) (ParsedConfig, bool) {
 	}
 	canonicalURL := (&url.URL{
 		Scheme: "ss",
-		User: url.UserPassword(credentials[:separator], credentials[separator+1:]),
-		Host: endpoint.Host,
+		User:   url.UserPassword(credentials[:separator], credentials[separator+1:]),
+		Host:   endpoint.Host,
 	}).String()
 	return parseConfigLine(canonicalURL)
 }

@@ -92,7 +92,7 @@ func TestProbeAuthenticatedClaimAndResultLifecycle(t *testing.T) {
 
 	var jobStatus, runStatus, region string
 	var resultCount int
-	var lastSeen *time.Time
+	var lastSeen time.Time
 	if err := db.QueryRow(ctx, "SELECT status FROM jobs WHERE id=$1::uuid", jobID).Scan(&jobStatus); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestProbeAuthenticatedClaimAndResultLifecycle(t *testing.T) {
 	if err := db.QueryRow(ctx, "SELECT count(*) FROM test_results WHERE run_id=$1::uuid AND config_id=$2::uuid AND stage='tcp_connect' AND status='success'", runID, configID).Scan(&resultCount); err != nil {
 		t.Fatal(err)
 	}
-	if jobStatus != "succeeded" || runStatus != "succeeded" || region != "iran-vps" || resultCount != 1 || lastSeen == nil {
+	if jobStatus != "succeeded" || runStatus != "succeeded" || region != "iran-vps" || resultCount != 1 || lastSeen.IsZero() {
 		t.Fatalf("lifecycle state job=%s run=%s region=%s results=%d last_seen=%v", jobStatus, runStatus, region, resultCount, lastSeen)
 	}
 

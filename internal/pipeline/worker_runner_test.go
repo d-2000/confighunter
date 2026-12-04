@@ -11,10 +11,10 @@ import (
 )
 
 type fakeIsolatedExecutor struct {
-	calls int
-	plan  runner.Plan
+	calls  int
+	plan   runner.Plan
 	result runner.Result
-	err error
+	err    error
 }
 
 func (f *fakeIsolatedExecutor) Run(_ context.Context, plan runner.Plan) (runner.Result, error) {

@@ -5,6 +5,8 @@ ALTER TABLE jobs
 ALTER TABLE test_runs
     ALTER COLUMN probe_id DROP NOT NULL;
 
+CREATE UNIQUE INDEX probes_credential_hash_idx ON probes (credential_hash);
+
 CREATE INDEX jobs_probe_claim_idx
     ON jobs (probe_id, available_at, created_at)
     WHERE status = 'queued' AND queue_name = 'probe' AND job_type = 'probe_tcp';

@@ -58,7 +58,9 @@ func VerifyPassword(encoded, password string) (bool, error) {
 		return false, ErrInvalidPasswordHash
 	}
 	parallelism64, err := strconv.ParseUint(strings.TrimPrefix(params[2], "p="), 10, 8)
-	if err != nil { return false, ErrInvalidPasswordHash }
+	if err != nil {
+		return false, ErrInvalidPasswordHash
+	}
 	memory, iterations, parallelism := uint32(memory64), uint32(iterations64), uint8(parallelism64)
 	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
 	if err != nil || len(salt) != argonSaltBytes {

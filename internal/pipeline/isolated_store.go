@@ -168,16 +168,14 @@ func buildIsolatedEngineConfig(protocol string, raw []byte) (runner.Engine, []by
 func validSingBoxOutbound(protocol string, fields map[string]any, kind string) bool {
 	allowed := map[string]bool{
 		"type":true,"server":true,"server_port":true,"uuid":true,"password":true,"method":true,
-		"flow":true,"tag":true,
+		"tag":true,
 	}
 	for key := range fields { if !allowed[key] { return false } }
 	if strings.ToLower(kind) != protocol && !(protocol == "ss" && kind == "shadowsocks") &&
 		!(protocol == "hy2" && kind == "hysteria2") { return false }
 	switch protocol {
 	case "vless","vmess": return nonEmptyString(fields["uuid"])
-	case "trojan","hysteria2","hy2": return nonEmptyString(fields["password"])
 	case "ss": return nonEmptyString(fields["method"]) && nonEmptyString(fields["password"])
-	case "tuic": return nonEmptyString(fields["uuid"]) && nonEmptyString(fields["password"])
 	default: return false
 	}
 }
@@ -188,7 +186,7 @@ func validXrayOutbound(protocol string, fields map[string]any) bool {
 	}
 	name, _ := fields["protocol"].(string)
 	if name == "shadowsocks" { name = "ss" }
-	if name != protocol || (protocol != "vless" && protocol != "vmess" && protocol != "trojan" && protocol != "ss") { return false }
+	if name != protocol || (protocol != "vless" && protocol != "vmess" && protocol != "ss") { return false }
 	settings, ok := fields["settings"].(map[string]any)
 	if !ok { return false }
 	for key := range settings { if key != "vnext" && key != "servers" { return false } }
@@ -199,7 +197,7 @@ func validXrayOutbound(protocol string, fields map[string]any) bool {
 		for key := range server { if key != "address" && key != "port" && key != "users" { return false } }
 		users, ok := server["users"].([]any); if !ok || len(users) != 1 { return false }
 		user, ok := users[0].(map[string]any); if !ok { return false }
-		for key := range user { if key != "id" && key != "alterId" && key != "security" && key != "level" && key != "flow" { return false } }
+		for key := range user { if key != "id" && key != "alterId" && key != "security" && key != "level" { return false } }
 		return nonEmptyString(user["id"])
 	}
 	items, ok := settings["servers"].([]any)

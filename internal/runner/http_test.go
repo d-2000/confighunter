@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-type fakeGrantedExecutor struct {
+type fakeControlHTTPExecutor struct {
 	calls  int
 	token  string
 	plan   Plan
@@ -20,7 +20,7 @@ type fakeGrantedExecutor struct {
 	result Result
 }
 
-func (f *fakeGrantedExecutor) ExecuteWithGrant(_ context.Context, plan Plan, token string) (Result, error) {
+func (f *fakeControlHTTPExecutor) ExecuteWithGrant(_ context.Context, plan Plan, token string) (Result, error) {
 	f.calls++
 	f.token = token
 	f.plan = plan
@@ -55,7 +55,7 @@ func runnerTestToken() string {
 }
 
 func TestRunnerControlHandlerPassesValidatedPlanAndGrantInMemory(t *testing.T) {
-	executor := &fakeGrantedExecutor{result: Result{Duration: 12 * time.Millisecond}}
+	executor := &fakeControlHTTPExecutor{result: Result{Duration: 12 * time.Millisecond}}
 	handler, err := NewControlHandler(executor)
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestRunnerControlHandlerPassesValidatedPlanAndGrantInMemory(t *testing.T) {
 }
 
 func TestRunnerControlHandlerRejectsMissingOrMalformedGrant(t *testing.T) {
-	executor := &fakeGrantedExecutor{}
+	executor := &fakeControlHTTPExecutor{}
 	handler, err := NewControlHandler(executor)
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestRunnerControlHandlerRejectsMissingOrMalformedGrant(t *testing.T) {
 }
 
 func TestRunnerControlHandlerRejectsInvalidAndUnknownRequestFields(t *testing.T) {
-	executor := &fakeGrantedExecutor{}
+	executor := &fakeControlHTTPExecutor{}
 	handler, err := NewControlHandler(executor)
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestRunnerControlHandlerRejectsInvalidAndUnknownRequestFields(t *testing.T)
 }
 
 func TestRunnerControlHandlerSanitizesExecutionErrors(t *testing.T) {
-	executor := &fakeGrantedExecutor{err: errors.New("secret bearer token"), result: Result{ErrorCode: "sandbox_execution_failed"}}
+	executor := &fakeControlHTTPExecutor{err: errors.New("secret bearer token"), result: Result{ErrorCode: "sandbox_execution_failed"}}
 	handler, err := NewControlHandler(executor)
 	if err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func TestRunnerDisabledExecutorFailsClosedAndReportsNotReady(t *testing.T) {
 }
 
 func TestRunnerControlHandlerRequiresNoStore(t *testing.T) {
-	executor := &fakeGrantedExecutor{}
+	executor := &fakeControlHTTPExecutor{}
 	handler, err := NewControlHandler(executor)
 	if err != nil {
 		t.Fatal(err)

@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/d-2000/confighunter/internal/collector"
+	"github.com/d-2000/confighunter/internal/egress"
 	"github.com/d-2000/confighunter/internal/config"
 	"github.com/d-2000/confighunter/internal/logging"
 	"github.com/d-2000/confighunter/internal/pipeline"
+	"github.com/d-2000/confighunter/internal/runner"
 	"github.com/d-2000/confighunter/internal/storage"
 )
 
@@ -73,10 +75,57 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if err := configureIsolatedRunner(worker); err != nil {
+		return err
+	}
 	logger.Info("collector worker started", "worker_id", workerID, "queues", "collector,benchmark")
 	if err := worker.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("collector worker stopped: %w", err)
 	}
 	logger.Info("collector worker stopped")
+	return nil
+}
+
+func configureIsolatedRunner(worker *pipeline.Worker) error {
+	enabled := os.Getenv("RUNNER_CONTROL_ENABLED")
+	if enabled == "" || enabled == "false" {
+		return nil
+	}
+	if enabled != "true" {
+		return errors.New("RUNNER_CONTROL_ENABLED must be true or false")
+	}
+	keyPath := os.Getenv("EGRESS_HMAC_KEY_FILE")
+	if keyPath == "" {
+		return errors.New("EGRESS_HMAC_KEY_FILE is required when runner control is enabled")
+	}
+	key, err := egress.LoadHMACKeyFile(keyPath)
+	if err != nil {
+		return fmt.Errorf("load egress HMAC key for runner control: %w", err)
+	}
+	defer clear(key)
+
+	egressEndpoint := os.Getenv("EGRESS_CONTROL_ENDPOINT")
+	if egressEndpoint == "" {
+		egressEndpoint = "http://172.30.0.2:8091"
+	}
+	runnerEndpoint := os.Getenv("RUNNER_CONTROL_ENDPOINT")
+	if runnerEndpoint == "" {
+		runnerEndpoint = "http://172.32.0.2:8093"
+	}
+	issuer, err := egress.NewClient(egressEndpoint, key, nil)
+	if err != nil {
+		return fmt.Errorf("initialize egress grant client: %w", err)
+	}
+	executor, err := runner.NewClient(runnerEndpoint, nil)
+	if err != nil {
+		return fmt.Errorf("initialize runner control client: %w", err)
+	}
+	coordinator, err := runner.NewGrantCoordinator(issuer, executor)
+	if err != nil {
+		return fmt.Errorf("initialize runner grant coordinator: %w", err)
+	}
+	if err := worker.ConfigureIsolatedRunner(coordinator); err != nil {
+		return fmt.Errorf("configure isolated runner: %w", err)
+	}
 	return nil
 }

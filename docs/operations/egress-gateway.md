@@ -9,7 +9,9 @@ The `egress-gateway` Compose service hosts two distinct HTTP listeners in one pr
 
 The gateway also joins Compose's default network to dial the one pinned public IP/port authorized by each grant. It publishes no host ports. The worker is attached to the control network, not the data network. A future runner must be attached only to the data network and must not join the default, database, or control networks.
 
-The Compose topology is a separation foundation, not proof that rootless Docker enforces the intended boundary. No runner is attached yet, the worker-side client is not yet wired to benchmark jobs, and engine execution remains disabled.
+The Compose topology now includes a fail-closed runner service. It joins only the dedicated internal `runner_control` network and the internal `egress_data` network; it has no default-network, database, or egress-control attachment, no host-published port, no keyring, and no HMAC key. The worker is not yet attached to `runner_control`, and its runner client is not yet wired to benchmark jobs. The runner uses `DisabledExecutor`, so readiness remains unavailable and every execution request returns 503.
+
+This topology is a separation foundation, not proof that rootless Docker enforces the intended boundary. Direct-egress denial, host/private/metadata isolation, and access restrictions must still be verified adversarially on the actual rootless runtime before any executor is enabled.
 
 ## HMAC key file
 
@@ -37,9 +39,10 @@ At this stage only the gateway mounts this file. When worker grant delivery is i
 ## Network behavior
 
 - `egress_control` and `egress_data` are separate Docker networks marked `internal: true`.
-- The worker joins `default` and `egress_control`; it does not join `egress_data`.
+- The worker joins `default` and `egress_control`; it does not join `egress_data` or `runner_control` yet.
 - The gateway joins `default`, `egress_control`, and `egress_data`. Its listeners bind only to their explicit static private addresses, not its default-network address.
 - No host port is published for either listener.
-- A future runner joins only `egress_data`; direct egress denial and host/private/metadata isolation still require adversarial tests on the actual rootless runtime.
+- The disabled runner joins only `runner_control` and `egress_data`; it has no default-network route. The worker will join `runner_control` only in a later integration change.
+- Direct egress denial and host/private/metadata isolation still require adversarial tests on the actual rootless runtime.
 
 Do not enable the runner or treat this network arrangement as a verified security boundary until those tests pass. Do not switch to rootful Docker to work around a failed test.

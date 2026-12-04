@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"syscall"
@@ -78,6 +79,11 @@ func run() error {
 	fmt.Println("Bootstrap token:", result.BootstrapToken)
 	fmt.Println("TOTP provisioning URI:")
 	fmt.Println(result.ProvisioningURI)
+	provisioning, err := url.Parse(result.ProvisioningURI)
+	if err != nil {
+		return fmt.Errorf("parse TOTP provisioning URI: %w", err)
+	}
+	fmt.Println("TOTP secret for manual authenticator entry:", provisioning.Query().Get("secret"))
 	fmt.Println()
 	fmt.Println("Import the URI into your authenticator app, then confirm setup using POST /auth/setup/confirm.")
 	fmt.Println("The bootstrap token and TOTP code are both required. Do not share this terminal output.")

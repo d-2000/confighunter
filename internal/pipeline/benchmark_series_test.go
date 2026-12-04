@@ -10,10 +10,10 @@ import (
 
 func TestBenchmarkProfileSettings(t *testing.T) {
 	tests := []struct {
-		profile string
+		profile  string
 		attempts int
 		interval time.Duration
-		valid bool
+		valid    bool
 	}{
 		{"quick", 1, 0, true},
 		{"standard", 5, 200 * time.Millisecond, true},

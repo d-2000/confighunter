@@ -13,6 +13,8 @@ import (
  "net/url"
  "strings"
  "time"
+
+ "github.com/d-2000/confighunter/internal/netpolicy"
 )
 
 var (
@@ -46,7 +48,7 @@ func NewClient(endpoint string, key []byte, httpClient *http.Client) (*Client,er
 // Callers must never log, persist, or expose the returned bearer token.
 func (c *Client) IssueGrant(ctx context.Context,g GrantRequest)(GrantToken,error) {
  if c==nil || c.http==nil || len(c.key)<32 { return GrantToken{},ErrInvalidClient }
- if !isPublicGrantTarget(g.TargetIP) || g.TargetPort==0 || g.TTL<=0 || g.TTL>maxGrantTTL || g.MaxDuration<=0 || g.MaxDuration>maxGrantDuration || g.MaxConnections<=0 || g.MaxConnections>maxGrantConnections || g.MaxBytes<=0 || g.MaxBytes>maxGrantBytes { return GrantToken{},ErrInvalidGrantRequest }
+ if !netpolicy.IsPublicAddr(g.TargetIP) || g.TargetPort==0 || g.TTL<=0 || g.TTL>maxGrantTTL || g.MaxDuration<=0 || g.MaxDuration>maxGrantDuration || g.MaxConnections<=0 || g.MaxConnections>maxGrantConnections || g.MaxBytes<=0 || g.MaxBytes>maxGrantBytes { return GrantToken{},ErrInvalidGrantRequest }
  in:=grantRequest{TargetIP:g.TargetIP.Unmap().String(),TargetPort:g.TargetPort,TTLSeconds:int(g.TTL/time.Second),MaxDurationSeconds:int(g.MaxDuration/time.Second),MaxConnections:g.MaxConnections,MaxBytes:g.MaxBytes}
  if in.TTLSeconds==0 || in.MaxDurationSeconds==0 { return GrantToken{},ErrInvalidGrantRequest }
  body,err:=json.Marshal(in); if err!=nil { return GrantToken{},ErrInvalidGrantRequest }
@@ -63,7 +65,4 @@ func (c *Client) IssueGrant(ctx context.Context,g GrantRequest)(GrantToken,error
  token,err:=base64.RawURLEncoding.DecodeString(out.Token); now:=c.now()
  if err!=nil || len(token)!=tokenBytes || !out.ExpiresAt.After(now) || out.ExpiresAt.After(now.Add(maxGrantTTL+maxClockSkew)) { return GrantToken{},ErrInvalidGrantReply }
  return GrantToken{Token:out.Token,ExpiresAt:out.ExpiresAt},nil
-}
-func isPublicGrantTarget(ip netip.Addr) bool {
- return ip.IsValid() && ip.Zone()=="" && ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() && !ip.IsMulticast() && !ip.IsUnspecified()
 }

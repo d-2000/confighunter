@@ -17,8 +17,8 @@ import (
 const manualSourceURL = "https://manual.invalid/confighunter-imports"
 
 var (
-	ErrInvalidBatch = errors.New("configmanager: invalid config batch")
-	ErrInvalidFilter = errors.New("configmanager: invalid config filter")
+	ErrInvalidBatch    = errors.New("configmanager: invalid config batch")
+	ErrInvalidFilter   = errors.New("configmanager: invalid config filter")
 	ErrInvalidMetadata = errors.New("configmanager: invalid metadata update")
 )
 
@@ -245,7 +245,6 @@ func NormalizeTags(tags []string) ([]string, error) {
 	return out, nil
 }
 
-
 type ConfigFilter struct {
 	Protocol   string
 	Status     string
@@ -273,9 +272,9 @@ type Config struct {
 
 type ConfigPage struct {
 	Items  []Config `json:"items"`
-	Total  int       `json:"total"`
-	Limit  int       `json:"limit"`
-	Offset int       `json:"offset"`
+	Total  int      `json:"total"`
+	Limit  int      `json:"limit"`
+	Offset int      `json:"offset"`
 }
 
 type MetadataPatch struct {

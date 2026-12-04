@@ -224,4 +224,3 @@ func queryInt(values url.Values, key string, fallback int) (int, error) {
 	}
 	return value, nil
 }
-

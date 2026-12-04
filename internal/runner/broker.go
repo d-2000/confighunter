@@ -87,9 +87,15 @@ func (b *BrokerExecutor) State() BrokerState {
 	if b == nil {
 		return BrokerUnhealthy
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.stateMu.RLock()
+	defer b.stateMu.RUnlock()
 	return b.state
+}
+
+func (b *BrokerExecutor) setState(state BrokerState) {
+	b.stateMu.Lock()
+	b.state = state
+	b.stateMu.Unlock()
 }
 
 func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token string) (result Result, runErr error) {
@@ -102,12 +108,12 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 
 	// Only one run may own the runtime at a time. This also prevents a new run
 	// while cleanup is in progress.
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.state == BrokerUnhealthy {
+	b.runMu.Lock()
+	defer b.runMu.Unlock()
+	if b.State() == BrokerUnhealthy {
 		return Result{ErrorCode: "broker_unhealthy"}, ErrBrokerUnhealthy
 	}
-	b.state = BrokerRunning
+	b.setState(BrokerRunning)
 
 	spec := SandboxSpec{
 		Engine: plan.Engine, ConfigJSON: append([]byte(nil), plan.ConfigJSON...),
@@ -122,7 +128,7 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 		if recovered := recover(); recovered != nil {
 			result = Result{ErrorCode: "sandbox_execution_failed"}
 			runErr = ErrSandboxWait
-			b.state = BrokerUnhealthy
+			b.setState(BrokerUnhealthy)
 		}
 		if cleanupRequired {
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), sandboxCleanupTimeout)
@@ -136,8 +142,8 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 				return
 			}
 		}
-		if b.state != BrokerUnhealthy {
-			b.state = BrokerReady
+		if b.State() != BrokerUnhealthy {
+			b.setState(BrokerReady)
 		}
 	}()
 

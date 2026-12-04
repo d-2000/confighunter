@@ -59,10 +59,31 @@ services:
       CONFIG_ENCRYPTION_KEYS_FILE: /run/secrets/config-encryption-keys.json
     volumes:
       - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
+    networks:
+      - default
+      - egress_control
     depends_on:
       postgres:
         condition: service_healthy
     stop_grace_period: 45s
+    restart: unless-stopped
+
+  egress-gateway:
+    image: confighunter:${APP_VERSION:-local}
+    build: .
+    entrypoint: ["/app/egress-gateway"]
+    environment:
+      EGRESS_CONTROL_ADDR: 172.30.0.2:8091
+      EGRESS_DATA_ADDR: 172.31.0.2:8092
+      EGRESS_HMAC_KEY_FILE: /run/secrets/egress-hmac.key
+    volumes:
+      - ${EGRESS_HMAC_KEY_HOST_PATH:?Set EGRESS_HMAC_KEY_HOST_PATH}:/run/secrets/egress-hmac.key:ro
+    networks:
+      default: {}
+      egress_control:
+        ipv4_address: 172.30.0.2
+      egress_data:
+        ipv4_address: 172.31.0.2
     restart: unless-stopped
 
   migrate:
@@ -102,3 +123,16 @@ services:
 
 volumes:
   postgres_data:
+
+networks:
+  default: {}
+  egress_control:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  egress_data:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24

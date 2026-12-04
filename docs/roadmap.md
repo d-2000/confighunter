@@ -69,7 +69,8 @@
 - [x] Define a typed, bounded, fail-closed Xray/sing-box execution contract with no host-process fallback.
 - [x] Implement the in-memory egress grant registry and TCP CONNECT relay core with pinned target, revocation, and resource ceilings.
 - [x] Add HMAC-authenticated grant issuance, replay protection, explicit private-listener bind validation, separate grant-control / CONNECT data-plane handlers, and a bounded typed HMAC client.
-- [ ] Wire worker-to-gateway grant delivery and dedicated private network topology.
+- [x] Add the gateway runtime with split private listeners and separate internal Compose control/data networks.
+- [ ] Wire worker-to-gateway grant delivery into benchmark jobs.
 - [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
 - [ ] Implement runner service, process lifecycle supervisor, and generated Xray/sing-box configuration.
 - [ ] Add rootless-network non-bypass tests on a disposable host before enabling engine execution.

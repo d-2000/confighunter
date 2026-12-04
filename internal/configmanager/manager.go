@@ -3,9 +3,11 @@ package configmanager
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/jackc/pgx/v5"
@@ -14,19 +16,25 @@ import (
 
 const manualSourceURL = "https://manual.invalid/confighunter-imports"
 
+var (
+	ErrInvalidBatch = errors.New("configmanager: invalid config batch")
+	ErrInvalidFilter = errors.New("configmanager: invalid config filter")
+	ErrInvalidMetadata = errors.New("configmanager: invalid metadata update")
+)
+
 type Manager struct {
 	db       *pgxpool.Pool
 	envelope *pipeline.Envelope
 }
 
 type ImportReport struct {
-	TotalLines int
-	Accepted   int
-	Duplicates int
-	Rejected   int
-	Existing   int
-	New        int
-	Imported   int
+	TotalLines int `json:"total_lines"`
+	Accepted   int `json:"accepted"`
+	Duplicates int `json:"duplicates"`
+	Rejected   int `json:"rejected"`
+	Existing   int `json:"existing"`
+	New        int `json:"new"`
+	Imported   int `json:"imported"`
 }
 
 func New(db *pgxpool.Pool, envelope *pipeline.Envelope) (*Manager, error) {
@@ -47,7 +55,7 @@ func (m *Manager) Preview(body []byte) (ImportReport, error) {
 	report := ImportReport{TotalLines: parsed.TotalLines, Accepted: parsed.Accepted,
 		Duplicates: parsed.Duplicates, Rejected: parsed.Rejected, New: parsed.Accepted}
 	if err != nil {
-		return report, err
+		return report, fmt.Errorf("%w: %v", ErrInvalidBatch, err)
 	}
 	return report, nil
 }
@@ -91,15 +99,23 @@ func (m *Manager) PreviewContext(ctx context.Context, body []byte) (ImportReport
 // Import reparses and persists the batch atomically. Manual entries are linked
 // to a disabled synthetic source and remain private until reviewed for publication.
 func (m *Manager) Import(ctx context.Context, body []byte) (ImportReport, error) {
+	return m.ImportWithActor(ctx, body, "system")
+}
+
+func (m *Manager) ImportWithActor(ctx context.Context, body []byte, actor string) (ImportReport, error) {
 	if m == nil || m.db == nil || m.envelope == nil {
 		return ImportReport{}, errors.New("configmanager: manager is not initialized")
 	}
 	parsed, err := pipeline.ParseConfigBatch(body)
 	if err != nil {
-		return ImportReport{}, err
+		return ImportReport{}, fmt.Errorf("%w: %v", ErrInvalidBatch, err)
 	}
 	report := ImportReport{TotalLines: parsed.TotalLines, Accepted: parsed.Accepted,
 		Duplicates: parsed.Duplicates, Rejected: parsed.Rejected}
+	actor = strings.TrimSpace(actor)
+	if actor == "" || len(actor) > 128 {
+		return report, errors.New("configmanager: valid audit actor is required")
+	}
 
 	tx, err := m.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -188,6 +204,16 @@ func (m *Manager) Import(ctx context.Context, body []byte) (ImportReport, error)
 		report.Imported++
 	}
 
+	audit, err := json.Marshal(map[string]any{
+		"imported": report.Imported, "accepted": report.Accepted,
+		"duplicates": report.Duplicates, "rejected": report.Rejected,
+	})
+	if err != nil {
+		return report, fmt.Errorf("configmanager: encode import audit: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO audit_logs(actor, action, metadata) VALUES ($1, 'config.imported', $2::jsonb)", actor, string(audit)); err != nil {
+		return report, fmt.Errorf("configmanager: audit import: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return report, fmt.Errorf("configmanager: commit import: %w", err)
 	}
@@ -217,4 +243,266 @@ func NormalizeTags(tags []string) ([]string, error) {
 		out = append(out, tag)
 	}
 	return out, nil
+}
+
+
+type ConfigFilter struct {
+	Protocol   string
+	Status     string
+	Visibility string
+	Tag        string
+	Limit      int
+	Offset     int
+}
+
+type Config struct {
+	ID           string    `json:"id"`
+	Protocol     string    `json:"protocol"`
+	Fingerprint  string    `json:"fingerprint"`
+	Status       string    `json:"status"`
+	DisplayName  string    `json:"display_name"`
+	Notes        string    `json:"notes"`
+	Tags         []string  `json:"tags"`
+	Visibility   string    `json:"visibility"`
+	FirstSeenAt  time.Time `json:"first_seen_at"`
+	LastSeenAt   time.Time `json:"last_seen_at"`
+	CreatedAt    time.Time `json:"created_at"`
+	VersionCount int       `json:"version_count,omitempty"`
+	SourceCount  int       `json:"source_count,omitempty"`
+}
+
+type ConfigPage struct {
+	Items  []Config `json:"items"`
+	Total  int       `json:"total"`
+	Limit  int       `json:"limit"`
+	Offset int       `json:"offset"`
+}
+
+type MetadataPatch struct {
+	DisplayName *string   `json:"display_name"`
+	Notes       *string   `json:"notes"`
+	Tags        *[]string `json:"tags"`
+	Visibility  *string   `json:"visibility"`
+	Status      *string   `json:"status"`
+}
+
+func (m *Manager) List(ctx context.Context, filter ConfigFilter) (ConfigPage, error) {
+	if m == nil || m.db == nil {
+		return ConfigPage{}, errors.New("configmanager: manager is not initialized")
+	}
+	if filter.Protocol != "" && len(filter.Protocol) > 32 {
+		return ConfigPage{}, ErrInvalidFilter
+	}
+	if filter.Status != "" && !validConfigStatus(filter.Status) {
+		return ConfigPage{}, ErrInvalidFilter
+	}
+	if filter.Visibility != "" && !validVisibility(filter.Visibility, true) {
+		return ConfigPage{}, ErrInvalidFilter
+	}
+	if filter.Tag != "" {
+		tags, err := NormalizeTags([]string{filter.Tag})
+		if err != nil || len(tags) != 1 {
+			return ConfigPage{}, ErrInvalidFilter
+		}
+		filter.Tag = tags[0]
+	}
+	if filter.Limit < 1 {
+		filter.Limit = 50
+	} else if filter.Limit > 100 {
+		filter.Limit = 100
+	}
+	if filter.Offset < 0 || filter.Offset > 100000 {
+		return ConfigPage{}, ErrInvalidFilter
+	}
+	var total int
+	if err := m.db.QueryRow(ctx, `
+		SELECT count(*) FROM configs
+		WHERE ($1 = '' OR protocol = $1)
+		  AND ($2 = '' OR status = $2)
+		  AND ($3 = '' OR visibility = $3)
+		  AND ($4 = '' OR $4 = ANY(tags))`,
+		filter.Protocol, filter.Status, filter.Visibility, filter.Tag).Scan(&total); err != nil {
+		return ConfigPage{}, fmt.Errorf("configmanager: count configs: %w", err)
+	}
+	rows, err := m.db.Query(ctx, `
+		SELECT id::text, protocol, fingerprint, status, COALESCE(display_name, ''),
+			COALESCE(notes, ''), tags, visibility, first_seen_at, last_seen_at, created_at
+		FROM configs
+		WHERE ($1 = '' OR protocol = $1)
+		  AND ($2 = '' OR status = $2)
+		  AND ($3 = '' OR visibility = $3)
+		  AND ($4 = '' OR $4 = ANY(tags))
+		ORDER BY last_seen_at DESC, id DESC
+		LIMIT $5 OFFSET $6`,
+		filter.Protocol, filter.Status, filter.Visibility, filter.Tag, filter.Limit, filter.Offset)
+	if err != nil {
+		return ConfigPage{}, fmt.Errorf("configmanager: list configs: %w", err)
+	}
+	defer rows.Close()
+	items := make([]Config, 0)
+	for rows.Next() {
+		var item Config
+		if err := rows.Scan(&item.ID, &item.Protocol, &item.Fingerprint, &item.Status,
+			&item.DisplayName, &item.Notes, &item.Tags, &item.Visibility,
+			&item.FirstSeenAt, &item.LastSeenAt, &item.CreatedAt); err != nil {
+			return ConfigPage{}, fmt.Errorf("configmanager: scan config: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return ConfigPage{}, fmt.Errorf("configmanager: iterate configs: %w", err)
+	}
+	return ConfigPage{Items: items, Total: total, Limit: filter.Limit, Offset: filter.Offset}, nil
+}
+
+func (m *Manager) Get(ctx context.Context, id string) (Config, error) {
+	if m == nil || m.db == nil || !validUUID(id) {
+		return Config{}, ErrInvalidMetadata
+	}
+	var item Config
+	err := m.db.QueryRow(ctx, `
+		SELECT c.id::text, c.protocol, c.fingerprint, c.status, COALESCE(c.display_name, ''),
+			COALESCE(c.notes, ''), c.tags, c.visibility, c.first_seen_at, c.last_seen_at,
+			c.created_at,
+			(SELECT count(*) FROM config_versions v WHERE v.config_id=c.id),
+			(SELECT count(*) FROM source_config_links l WHERE l.config_id=c.id)
+		FROM configs c WHERE c.id=$1::uuid`, id).Scan(
+		&item.ID, &item.Protocol, &item.Fingerprint, &item.Status, &item.DisplayName,
+		&item.Notes, &item.Tags, &item.Visibility, &item.FirstSeenAt, &item.LastSeenAt,
+		&item.CreatedAt, &item.VersionCount, &item.SourceCount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Config{}, pgx.ErrNoRows
+	}
+	if err != nil {
+		return Config{}, fmt.Errorf("configmanager: get config: %w", err)
+	}
+	return item, nil
+}
+
+func (m *Manager) UpdateMetadata(ctx context.Context, id, actor string, patch MetadataPatch) (Config, error) {
+	if m == nil || m.db == nil || !validUUID(id) {
+		return Config{}, errors.New("configmanager: invalid config identity")
+	}
+	actor = strings.TrimSpace(actor)
+	if actor == "" || len(actor) > 128 {
+		return Config{}, ErrInvalidMetadata
+	}
+	if patch.DisplayName == nil && patch.Notes == nil && patch.Tags == nil && patch.Visibility == nil && patch.Status == nil {
+		return Config{}, ErrInvalidMetadata
+	}
+	tx, err := m.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return Config{}, fmt.Errorf("configmanager: begin metadata update: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	var item Config
+	err = tx.QueryRow(ctx, `
+		SELECT id::text, protocol, fingerprint, status, COALESCE(display_name, ''),
+			COALESCE(notes, ''), tags, visibility, first_seen_at, last_seen_at, created_at
+		FROM configs WHERE id=$1::uuid FOR UPDATE`, id).Scan(
+		&item.ID, &item.Protocol, &item.Fingerprint, &item.Status, &item.DisplayName,
+		&item.Notes, &item.Tags, &item.Visibility, &item.FirstSeenAt, &item.LastSeenAt, &item.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Config{}, pgx.ErrNoRows
+	}
+	if err != nil {
+		return Config{}, fmt.Errorf("configmanager: lock config: %w", err)
+	}
+	changed := make([]string, 0, 5)
+	if patch.DisplayName != nil {
+		value := strings.TrimSpace(*patch.DisplayName)
+		if len(value) > 120 {
+			return Config{}, ErrInvalidMetadata
+		}
+		item.DisplayName = value
+		changed = append(changed, "display_name")
+	}
+	if patch.Notes != nil {
+		value := strings.TrimSpace(*patch.Notes)
+		if len(value) > 2000 {
+			return Config{}, ErrInvalidMetadata
+		}
+		item.Notes = value
+		changed = append(changed, "notes")
+	}
+	if patch.Tags != nil {
+		tags, err := NormalizeTags(*patch.Tags)
+		if err != nil {
+			return Config{}, err
+		}
+		item.Tags = tags
+		changed = append(changed, "tags")
+	}
+	if patch.Visibility != nil {
+		value := strings.TrimSpace(*patch.Visibility)
+		if !validVisibility(value, false) {
+			return Config{}, ErrInvalidMetadata
+		}
+		item.Visibility = value
+		changed = append(changed, "visibility")
+	}
+	if patch.Status != nil {
+		value := strings.TrimSpace(*patch.Status)
+		if !validManagedConfigStatus(value) {
+			return Config{}, ErrInvalidMetadata
+		}
+		item.Status = value
+		changed = append(changed, "status")
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE configs SET display_name=NULLIF($2, ''), notes=NULLIF($3, ''),
+			tags=$4, visibility=$5, status=$6
+		WHERE id=$1::uuid`, id, item.DisplayName, item.Notes, item.Tags, item.Visibility, item.Status)
+	if err != nil {
+		return Config{}, fmt.Errorf("configmanager: update config metadata: %w", err)
+	}
+	audit, err := json.Marshal(map[string]any{"config_id": id, "fields": changed})
+	if err != nil {
+		return Config{}, fmt.Errorf("configmanager: encode metadata audit: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO audit_logs(actor, action, metadata) VALUES ($1, 'config.metadata.updated', $2::jsonb)", actor, string(audit)); err != nil {
+		return Config{}, fmt.Errorf("configmanager: audit metadata update: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Config{}, fmt.Errorf("configmanager: commit metadata update: %w", err)
+	}
+	return m.Get(ctx, id)
+}
+
+func validConfigStatus(value string) bool {
+	switch value {
+	case "new", "candidate", "verified", "stale", "disabled", "rejected":
+		return true
+	default:
+		return false
+	}
+}
+
+func validManagedConfigStatus(value string) bool {
+	switch value {
+	case "candidate", "disabled", "rejected":
+		return true
+	default:
+		return false
+	}
+}
+
+func validVisibility(value string, allowPublic bool) bool {
+	switch value {
+	case "private", "curated":
+		return true
+	case "public":
+		return allowPublic
+	default:
+		return false
+	}
+}
+
+func validUUID(value string) bool {
+	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
+		return false
+	}
+	compact := strings.ReplaceAll(value, "-", "")
+	decoded, err := hex.DecodeString(compact)
+	return err == nil && len(decoded) == 16
 }

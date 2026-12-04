@@ -19,3 +19,16 @@ func TestNormalizeTagsRejectsUnsafeValues(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedConfigStatusDoesNotAllowManualVerification(t *testing.T) {
+	for _, status := range []string{"candidate", "disabled", "rejected"} {
+		if !validManagedConfigStatus(status) {
+			t.Errorf("manager status %q was rejected", status)
+		}
+	}
+	for _, status := range []string{"new", "verified", "stale", "public"} {
+		if validManagedConfigStatus(status) {
+			t.Errorf("system-controlled status %q was accepted for manual editing", status)
+		}
+	}
+}

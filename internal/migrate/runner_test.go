@@ -50,7 +50,7 @@ func TestEmbeddedMigrationSet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load embedded migrations: %v", err)
 	}
-	if len(got) != 4 || got[0].version != 1 || got[1].version != 2 || got[2].version != 3 || got[3].version != 4 {
+	if len(got) != 5 || got[0].version != 1 || got[1].version != 2 || got[2].version != 3 || got[3].version != 4 || got[4].version != 5 {
 		versions := make([]int64, len(got))
 		for i := range got {
 			versions[i] = got[i].version

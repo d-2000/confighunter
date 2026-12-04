@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"strconv"
@@ -14,9 +17,10 @@ import (
 )
 
 const (
-	maxConfigItems   = 1000
-	maxConfigLine    = 16 << 10
-	canonicalVersion = 1
+	maxConfigItems          = 1000
+	maxConfigLine           = 16 << 10
+	maxConfigBody           = 2 << 20
+	CanonicalizationVersion = 1
 )
 
 var supportedSchemes = map[string]bool{
@@ -30,14 +34,47 @@ type ParsedConfig struct {
 	Fingerprint string
 }
 
+type ParseReport struct {
+	TotalLines int
+	Accepted   int
+	Duplicates int
+	Rejected   int
+	Configs    []ParsedConfig
+}
+
 func ParseConfigs(body []byte) ([]ParsedConfig, error) {
+	report, err := ParseConfigBatch(body)
+	if err != nil {
+		return nil, err
+	}
+	return report.Configs, nil
+}
+
+func ParseConfigBatch(body []byte) (ParseReport, error) {
+	return parseConfigBatch(body, 0)
+}
+
+func parseConfigBatch(body []byte, depth int) (ParseReport, error) {
 	if len(body) == 0 {
-		return nil, errors.New("pipeline: empty source body")
+		return ParseReport{}, errors.New("pipeline: empty source body")
+	}
+	if len(body) > maxConfigBody {
+		return ParseReport{}, errors.New("pipeline: source body exceeds limit")
+	}
+	// Decode a whole-body subscription before scanning lines: encoded feeds can
+	// be much longer than the per-config line limit.
+	if depth == 0 && !bytes.Contains(body, []byte("://")) {
+		if decoded, ok := decodeSubscriptionBody(body); ok && !bytes.Equal(decoded, body) {
+			nested, err := parseConfigBatch(decoded, depth+1)
+			if err == nil && nested.Accepted > 0 {
+				return nested, nil
+			}
+		}
 	}
 	scanner := bufio.NewScanner(bytes.NewReader(body))
 	scanner.Buffer(make([]byte, 4096), maxConfigLine)
 	seen := make(map[string]struct{})
-	result := make([]ParsedConfig, 0)
+	result := ParseReport{Configs: make([]ParsedConfig, 0)}
 	lineNo := 0
 	for scanner.Scan() {
 		lineNo++
@@ -45,29 +82,51 @@ func ParseConfigs(body []byte) ([]ParsedConfig, error) {
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") {
 			continue
 		}
-		if len(line) > maxConfigLine {
-			return nil, fmt.Errorf("pipeline: line %d exceeds limit", lineNo)
-		}
+		result.TotalLines++
 		cfg, ok := parseConfigLine(line)
 		if !ok {
+			result.Rejected++
 			continue
 		}
 		if _, exists := seen[cfg.Fingerprint]; exists {
+			result.Duplicates++
 			continue
 		}
 		seen[cfg.Fingerprint] = struct{}{}
-		result = append(result, cfg)
-		if len(result) > maxConfigItems {
-			return nil, errors.New("pipeline: source contains too many configs")
+		result.Configs = append(result.Configs, cfg)
+		if len(result.Configs) > maxConfigItems {
+			return ParseReport{}, errors.New("pipeline: source contains too many configs")
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("pipeline: scan source: %w", err)
+		if strings.Contains(err.Error(), "token too long") {
+			return ParseReport{}, fmt.Errorf("pipeline: line %d exceeds limit", lineNo)
+		}
+		return ParseReport{}, fmt.Errorf("pipeline: scan source: %w", err)
 	}
-	if len(result) == 0 {
-		return nil, errors.New("pipeline: no supported valid configs found")
+	result.Accepted = len(result.Configs)
+	if result.Accepted == 0 {
+		return result, errors.New("pipeline: no supported valid configs found")
 	}
 	return result, nil
+}
+
+func decodeSubscriptionBody(body []byte) ([]byte, bool) {
+	raw := strings.TrimSpace(strings.TrimPrefix(string(body), "\ufeff"))
+	if raw == "" || strings.Contains(raw, "://") || len(raw) > maxConfigBody {
+		return nil, false
+	}
+	for _, enc := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding,
+		base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		decoded, err := enc.DecodeString(raw)
+		if err != nil || len(decoded) == 0 || len(decoded) > maxConfigBody || bytes.IndexByte(decoded, 0) >= 0 {
+			continue
+		}
+		return decoded, true
+	}
+	return nil, false
 }
 
 func parseConfigLine(line string) (ParsedConfig, bool) {
@@ -78,6 +137,11 @@ func parseConfigLine(line string) (ParsedConfig, bool) {
 	protocol := strings.ToLower(line[:sep])
 	if !supportedSchemes[protocol] {
 		return ParsedConfig{}, false
+	}
+	if protocol == "vmess" {
+		if cfg, ok := parseVMessJSON(line[sep+3:]); ok {
+			return cfg, true
+		}
 	}
 	u, err := url.Parse(line)
 	if err != nil || u.Scheme == "" || u.Opaque != "" || u.User == nil && u.Hostname() == "" {
@@ -106,4 +170,59 @@ func parseConfigLine(line string) (ParsedConfig, bool) {
 	canonical := []byte(u.String())
 	sum := sha256.Sum256(canonical)
 	return ParsedConfig{Protocol: protocol, Canonical: canonical, Fingerprint: hex.EncodeToString(sum[:])}, true
+}
+
+func parseVMessJSON(encoded string) (ParsedConfig, bool) {
+	decoded, ok := decodeBase64Token(encoded)
+	if !ok {
+		return ParsedConfig{}, false
+	}
+	decoder := json.NewDecoder(bytes.NewReader(decoded))
+	decoder.UseNumber()
+	var fields map[string]any
+	if err := decoder.Decode(&fields); err != nil || len(fields) == 0 {
+		return ParsedConfig{}, false
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		return ParsedConfig{}, false
+	}
+	address, _ := fields["add"].(string)
+	id, _ := fields["id"].(string)
+	port := ""
+	switch value := fields["port"].(type) {
+	case string:
+		port = value
+	case json.Number:
+		port = value.String()
+	}
+	n, err := strconv.Atoi(port)
+	if strings.TrimSpace(address) == "" || strings.TrimSpace(id) == "" || err != nil || n < 1 || n > 65535 {
+		return ParsedConfig{}, false
+	}
+	delete(fields, "ps")
+	delete(fields, "remark")
+	canonical, err := json.Marshal(fields)
+	if err != nil {
+		return ParsedConfig{}, false
+	}
+	sum := sha256.Sum256(canonical)
+	return ParsedConfig{Protocol: "vmess", Canonical: canonical, Fingerprint: hex.EncodeToString(sum[:])}, true
+}
+
+func decodeBase64Token(value string) ([]byte, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" || len(value) > maxConfigLine {
+		return nil, false
+	}
+	for _, enc := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding,
+		base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		decoded, err := enc.DecodeString(value)
+		if err == nil && len(decoded) > 0 && len(decoded) <= maxConfigLine {
+			return decoded, true
+		}
+	}
+	return nil, false
 }

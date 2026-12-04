@@ -61,6 +61,11 @@ func parseConfigBatch(body []byte, depth int) (ParseReport, error) {
 	if len(body) > maxConfigBody {
 		return ParseReport{}, errors.New("pipeline: source body exceeds limit")
 	}
+	if depth == 0 {
+		if report, recognized, err := parseSingBoxJSON(body); recognized {
+			return report, err
+		}
+	}
 	// Decode a whole-body subscription before scanning lines: encoded feeds can
 	// be much longer than the per-config line limit.
 	if depth == 0 && !bytes.Contains(body, []byte("://")) {
@@ -140,6 +145,11 @@ func parseConfigLine(line string) (ParsedConfig, bool) {
 	}
 	if protocol == "vmess" {
 		if cfg, ok := parseVMessJSON(line[sep+3:]); ok {
+			return cfg, true
+		}
+	}
+	if protocol == "ss" {
+		if cfg, ok := parseLegacyShadowsocks(line); ok {
 			return cfg, true
 		}
 	}

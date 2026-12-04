@@ -1,0 +1,23 @@
+name: Rootless runner isolation probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rootless-network-probe:
+    # Use a disposable self-hosted Linux runner with Rootless Docker installed.
+    # GitHub-hosted job containers cannot reliably start nested rootlesskit
+    # because the hosted container runtime blocks the required namespace setup.
+    runs-on: [self-hosted, linux, rootless-docker]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify daemon is rootless
+        run: |
+          docker info
+          docker info --format '{{json .SecurityOptions}}' | grep -qi rootless
+      - name: Probe runner network boundaries
+        run: bash ./ops/test-rootless-runner-isolation.sh

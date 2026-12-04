@@ -350,24 +350,30 @@ func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runStatus := "failed"
+	jobStatus := "failed"
+	attemptOutcome := "failed"
+	eventType := "failed"
 	if input.Status == "success" {
 		runStatus = "succeeded"
+		jobStatus = "succeeded"
+		attemptOutcome = "succeeded"
+		eventType = "succeeded"
 	}
 	tag, err := tx.Exec(r.Context(), "UPDATE test_runs SET status=$1,started_at=COALESCE(started_at,now()),finished_at=now(),error_code=NULLIF($2,''),region=$6 WHERE id=$3::uuid AND probe_id=$4::uuid AND config_id=$5::uuid AND status='running'", runStatus, input.ErrorCode, runID, id, configID, region)
 	if err != nil || tag.RowsAffected() != 1 {
 		writeAuthError(w, http.StatusConflict, "probe run is no longer active")
 		return
 	}
-	tag, err = tx.Exec(r.Context(), `UPDATE jobs SET status='succeeded',completed_at=now(),lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=now()
-		WHERE id=$1::uuid AND status='running' AND lease_owner=$2 AND lease_token=$3::uuid AND lease_until>now()`, r.PathValue("id"), "probe:"+id, strings.TrimSpace(r.Header.Get("X-Probe-Lease")))
+	tag, err = tx.Exec(r.Context(), `UPDATE jobs SET status=$1,completed_at=now(),lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=now()
+		WHERE id=$2::uuid AND status='running' AND lease_owner=$3 AND lease_token=$4::uuid AND lease_until>now()`, jobStatus, r.PathValue("id"), "probe:"+id, strings.TrimSpace(r.Header.Get("X-Probe-Lease")))
 	if err != nil || tag.RowsAffected() != 1 {
 		writeAuthError(w, http.StatusConflict, "probe job lease was lost before completion")
 		return
 	}
-	tag, err = tx.Exec(r.Context(), `UPDATE job_attempts a SET finished_at=now(),outcome='succeeded',
-		error_code=NULLIF($1,''),duration_ms=GREATEST(0,floor(extract(epoch FROM (now()-a.started_at))*1000))::bigint
-		FROM jobs j WHERE a.job_id=j.id AND a.job_id=$2::uuid AND a.attempt_number=j.attempts AND a.finished_at IS NULL`,
-		input.ErrorCode, r.PathValue("id"))
+	tag, err = tx.Exec(r.Context(), `UPDATE job_attempts a SET finished_at=now(),outcome=$1,
+		error_code=NULLIF($2,''),duration_ms=GREATEST(0,floor(extract(epoch FROM (now()-a.started_at))*1000))::bigint
+		FROM jobs j WHERE a.job_id=j.id AND a.job_id=$3::uuid AND a.attempt_number=j.attempts AND a.finished_at IS NULL`,
+		attemptOutcome, input.ErrorCode, r.PathValue("id"))
 	if err != nil || tag.RowsAffected() != 1 {
 		writeAuthError(w, http.StatusInternalServerError, "probe attempt history could not be completed")
 		return
@@ -376,7 +382,7 @@ func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusInternalServerError, "probe job could not be completed")
 		return
 	}
-	_, err = tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,'succeeded',$2,jsonb_build_object('region',$3::text))", r.PathValue("id"), "probe:"+id, region)
+	_, err = tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,$2,$3,jsonb_build_object('region',$4::text))", r.PathValue("id"), eventType, "probe:"+id, region)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe result audit failed")
 		return

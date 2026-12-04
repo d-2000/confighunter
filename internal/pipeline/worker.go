@@ -10,13 +10,15 @@ import (
 )
 
 type Worker struct {
-	queue             *Queue
-	processor         *Processor
-	logger            *slog.Logger
-	pollInterval      time.Duration
-	heartbeatInterval time.Duration
-	shutdownGrace     time.Duration
-	isolated          IsolatedExecutor
+	queue                *Queue
+	processor            *Processor
+	logger               *slog.Logger
+	pollInterval         time.Duration
+	heartbeatInterval    time.Duration
+	shutdownGrace        time.Duration
+	isolated             IsolatedExecutor
+	isolatedPlanBuilder  IsolatedBenchmarkPlanBuilder
+	isolatedResultWriter IsolatedBenchmarkResultWriter
 }
 
 func NewWorker(queue *Queue, processor *Processor, logger *slog.Logger) (*Worker, error) {
@@ -89,6 +91,8 @@ func (w *Worker) handle(ctx context.Context, job *Job) error {
 			return permanentJobFailure("invalid_job_payload", errors.New("pipeline: invalid collect_source payload"))
 		}
 		return w.processor.ProcessSource(ctx, payload["source_id"])
+	case "benchmark_isolated":
+		return w.processIsolatedBenchmark(ctx, job.Payload)
 	case "benchmark_tcp":
 		var payload struct {
 			ConfigID  string `json:"config_id"`

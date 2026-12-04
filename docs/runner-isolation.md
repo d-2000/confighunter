@@ -54,7 +54,7 @@ The production host currently uses rootless Docker. Container flags alone are no
 2. [x] Implement the in-memory grant registry and TCP CONNECT relay core with pinned target, revocation, and resource ceilings.
 3. [x] Add HMAC-authenticated grant issuance and revocation, replay protection, an explicit private-listener bind helper, separate control-only/data-only HTTP handlers, and a bounded typed client.
 4. [x] Add the gateway runtime with split private listeners, separate HMAC key file, and isolated Compose control/data networks.
-5. [ ] Wire the grant coordinator and runner control transport into worker benchmark lifecycle. The coordinator and client primitives exist; worker/job integration remains pending.
+5. [x] Add a fail-closed isolated benchmark worker dispatch boundary with strict ID-only payload validation and injected plan/result interfaces. The production plan builder, metadata writer, and job producer remain pending.
 6. [x] Add the fail-closed runner control HTTP handler and private `cmd/runner` entrypoint. The disabled executor keeps readiness false and returns `503`; no worker or Compose wiring is enabled.
 7. [ ] Wire the runner control transport into the worker lifecycle and enforce one-run/one-grant validation against the live gateway grant.
 8. [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.

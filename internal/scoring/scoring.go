@@ -44,6 +44,8 @@ type ConfigInput struct {
 	Observations   int
 	MedianLatency  float64
 	AverageJitter  float64
+	HasLatency     bool
+	HasJitter      bool
 	Reliability    float64
 	LastMeasuredAt time.Time
 }
@@ -64,6 +66,8 @@ func CalculateConfig(in ConfigInput, now time.Time) ConfigScore {
 			"measurement_scope": "tcp_connect",
 			"median_latency_ms": in.MedianLatency,
 			"average_jitter_ms": in.AverageJitter,
+			"latency_available": in.HasLatency,
+			"jitter_available": in.HasJitter,
 			"reliability_pct": clamp(in.Reliability, 0, 100),
 		},
 	}
@@ -81,15 +85,24 @@ func CalculateConfig(in ConfigInput, now time.Time) ConfigScore {
 		return out
 	}
 
-	latencyScore := 100 * math.Exp(-math.Max(0, in.MedianLatency)/500)
-	jitterScore := 100 * math.Exp(-math.Max(0, in.AverageJitter)/250)
 	reliability := clamp(in.Reliability, 0, 100)
-	score := 0.50*reliability + 0.30*latencyScore + 0.20*jitterScore
-	score = round(clamp(score, 0, 100))
+	weightedScore := 0.50 * reliability
+	totalWeight := 0.50
+	if in.HasLatency {
+		latencyScore := 100 * math.Exp(-math.Max(0, in.MedianLatency)/500)
+		weightedScore += 0.30 * latencyScore
+		totalWeight += 0.30
+		out.Components["latency_score"] = round(latencyScore)
+	}
+	if in.HasJitter {
+		jitterScore := 100 * math.Exp(-math.Max(0, in.AverageJitter)/250)
+		weightedScore += 0.20 * jitterScore
+		totalWeight += 0.20
+		out.Components["jitter_score"] = round(jitterScore)
+	}
+	score := round(clamp(weightedScore/totalWeight, 0, 100))
 	out.Score = &score
 	out.Status = "scored"
-	out.Components["latency_score"] = round(latencyScore)
-	out.Components["jitter_score"] = round(jitterScore)
 	out.Components["reliability_score"] = round(reliability)
 	return out
 }
@@ -144,8 +157,10 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT c.id::text, count(r.id)::int,
-			COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY r.latency_ms), 0)::float8,
-			COALESCE(avg(r.jitter_ms), 0)::float8,
+			percentile_cont(0.5) WITHIN GROUP (ORDER BY r.latency_ms)::float8,
+			COALESCE(avg(r.jitter_ms) FILTER (WHERE r.success_count > 1), 0)::float8,
+			count(r.latency_ms) > 0,
+			count(r.jitter_ms) FILTER (WHERE r.success_count > 1) > 0,
 			COALESCE(avg(r.reliability_pct), 0)::float8,
 			max(r.measured_at)
 		FROM configs c
@@ -160,9 +175,13 @@ func Recalculate(ctx context.Context, db *pgxpool.Pool, now time.Time) error {
 	for rows.Next() {
 		var in ConfigInput
 		var last pgtype.Timestamptz
-		if err := rows.Scan(&in.ConfigID, &in.Observations, &in.MedianLatency, &in.AverageJitter, &in.Reliability, &last); err != nil {
+		var median pgtype.Float8
+		if err := rows.Scan(&in.ConfigID, &in.Observations, &median, &in.AverageJitter, &in.HasLatency, &in.HasJitter, &in.Reliability, &last); err != nil {
 			rows.Close()
 			return fmt.Errorf("scoring: scan config observations: %w", err)
+		}
+		if median.Valid {
+			in.MedianLatency = median.Float64
 		}
 		if last.Valid {
 			in.LastMeasuredAt = last.Time

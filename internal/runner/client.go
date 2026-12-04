@@ -29,11 +29,11 @@ const (
 )
 
 type runnerRequest struct {
-	Engine      Engine           `json:"engine"`
-	ConfigJSON  json.RawMessage  `json:"config_json"`
-	TargetIP    string           `json:"target_ip"`
-	TargetPort  uint16           `json:"target_port"`
-	Limits      runnerWireLimits `json:"limits"`
+	Engine     Engine           `json:"engine"`
+	ConfigJSON json.RawMessage  `json:"config_json"`
+	TargetIP   string           `json:"target_ip"`
+	TargetPort uint16           `json:"target_port"`
+	Limits     runnerWireLimits `json:"limits"`
 }
 
 type runnerWireLimits struct {

@@ -101,6 +101,8 @@ jobs:
           ' >/dev/null
           docker compose up -d postgres
           bash ./ops/bootstrap-app-role.sh
+          schema_acl="$(docker compose exec -T postgres psql -U confighunter -d confighunter -Atqc "SELECT pg_get_userbyid(nspowner) || ':' || has_schema_privilege('confighunter_app', oid, 'CREATE') FROM pg_namespace WHERE nspname = 'public'")"
+          echo "public schema owner and app CREATE privilege: $schema_acl"
           role_super="$(docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -Atqc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"')"
           test "$role_super" = "f"
           docker compose exec -T postgres psql -U confighunter -d confighunter -v ON_ERROR_STOP=1 -c "CREATE TABLE public._app_role_dml_test(id bigserial PRIMARY KEY, payload text)"
@@ -109,6 +111,7 @@ jobs:
           set +e
           docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -c "CREATE TABLE public._app_role_must_not_ddl(id integer)"' >/tmp/app-role-ddl-check.log 2>&1
           ddl_status=$?
+          echo "DDL probe exit status: $ddl_status"
           set -e
           cat /tmp/app-role-ddl-check.log
           if [ "$ddl_status" -eq 0 ]; then

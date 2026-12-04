@@ -157,12 +157,12 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 		if validHandle {
 			cleanupRequired = true
 		} else {
-			b.state = BrokerUnhealthy
+			b.setState(BrokerUnhealthy)
 		}
 		return Result{ErrorCode: "sandbox_create_failed"}, ErrSandboxCreate
 	}
 	if !validHandle {
-		b.state = BrokerUnhealthy
+		b.setState(BrokerUnhealthy)
 		return Result{ErrorCode: "sandbox_handle_invalid"}, ErrSandboxCreate
 	}
 	cleanupRequired = true

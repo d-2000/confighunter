@@ -122,7 +122,7 @@ func (h BenchmarkHandler) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := h.DB.Query(r.Context(), `SELECT tr.id::text,tr.profile,tr.engine,tr.status,tr.region,tr.started_at,tr.finished_at,tr.error_code,
-		rs.stage,rs.status,rs.latency_ms,rs.execution_duration_ms,rs.error_code,rs.measured_at
+		rs.stage,rs.status,rs.latency_ms,rs.jitter_ms,rs.sample_count,rs.success_count,rs.reliability_pct,rs.execution_duration_ms,rs.error_code,rs.measured_at
 		FROM test_runs tr LEFT JOIN test_results rs ON rs.run_id=tr.id AND rs.config_id::text=$1
 		WHERE tr.config_id::text=$1 ORDER BY tr.started_at DESC NULLS LAST, tr.finished_at DESC NULLS LAST LIMIT 20`, r.PathValue("id"))
 	if err != nil {
@@ -133,15 +133,15 @@ func (h BenchmarkHandler) list(w http.ResponseWriter, r *http.Request) {
 	items := make([]map[string]any, 0)
 	for rows.Next() {
 		var id, profile, engine, status, region string
-		var started, finished, runError, stage, resultStatus, latency, executionDuration, errorCode, measured any
-		if err := rows.Scan(&id, &profile, &engine, &status, &region, &started, &finished, &runError, &stage, &resultStatus, &latency, &executionDuration, &errorCode, &measured); err != nil {
+		var started, finished, runError, stage, resultStatus, latency, jitter, sampleCount, successCount, reliability, executionDuration, errorCode, measured any
+		if err := rows.Scan(&id, &profile, &engine, &status, &region, &started, &finished, &runError, &stage, &resultStatus, &latency, &jitter, &sampleCount, &successCount, &reliability, &executionDuration, &errorCode, &measured); err != nil {
 			writeAuthError(w, http.StatusInternalServerError, "benchmark results unavailable")
 			return
 		}
 		items = append(items, map[string]any{
 			"id": id, "profile": profile, "engine": engine, "status": status, "region": region,
 			"started_at": started, "finished_at": finished, "stage": stage,
-			"result_status": resultStatus, "latency_ms": latency, "execution_duration_ms": executionDuration, "error_code": errorCode,
+			"result_status": resultStatus, "latency_ms": latency, "jitter_ms": jitter, "sample_count": sampleCount, "success_count": successCount, "reliability_pct": reliability, "execution_duration_ms": executionDuration, "error_code": errorCode,
 			"run_error_code": runError, "measured_at": measured,
 		})
 	}

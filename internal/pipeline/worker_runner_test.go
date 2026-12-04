@@ -134,6 +134,22 @@ func TestIsolatedBenchmarkJobFailsClosedWithoutDependencies(t *testing.T) {
 
 func TestIsolatedBenchmarkJobRejectsMalformedAndUnknownPayloadFields(t *testing.T) {
 	worker := &Worker{}
+	executor := &fakeIsolatedExecutor{}
+	if err := worker.ConfigureIsolatedRunner(executor); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := runner.NewPlan(
+		runner.EngineXray, []byte(`{"outbounds":[]}`),
+		netip.MustParseAddr("8.8.8.8"), 443, runner.DefaultLimits(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	builder := &fakeIsolatedPlanBuilder{plan: plan}
+	writer := &fakeIsolatedResultWriter{}
+	if err := worker.ConfigureIsolatedBenchmark(builder, writer); err != nil {
+		t.Fatal(err)
+	}
 	for _, payload := range []string{
 		`{"config_id":"config-1"}`,
 		`{"config_id":"config-1","test_run_id":"run-1","token":"must-not-be-accepted"}`,
@@ -141,12 +157,11 @@ func TestIsolatedBenchmarkJobRejectsMalformedAndUnknownPayloadFields(t *testing.
 	} {
 		err := worker.processIsolatedBenchmark(context.Background(), []byte(payload))
 		var permanent *permanentJobError
-		if !errors.As(err, &permanent) || permanent.code != "isolated_runner_not_configured" {
-			// Dependency checks intentionally precede payload processing; no
-			// unconfigured job can reach a plan builder or an executor.
-			if !errors.As(err, &permanent) || permanent.code != "isolated_runner_not_configured" {
-				t.Fatalf("unconfigured worker unexpectedly processed payload %q: %v", payload, err)
-			}
+		if !errors.As(err, &permanent) || permanent.code != "invalid_job_payload" {
+			t.Fatalf("expected invalid payload rejection for %q, got %v", payload, err)
 		}
+	}
+	if builder.calls != 0 || executor.calls != 0 || writer.calls != 0 {
+		t.Fatalf("invalid payload reached execution dependencies: builder=%d executor=%d writer=%d", builder.calls, executor.calls, writer.calls)
 	}
 }

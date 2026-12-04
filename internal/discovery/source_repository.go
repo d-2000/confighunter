@@ -11,10 +11,10 @@ import (
 )
 
 type Source struct {
-	ID          string
-	Type        SourceType
-	URL         string
-	Name        string
+	ID           string
+	Type         SourceType
+	URL          string
+	Name         string
 	Description  string
 	Status       string
 	DiscoveredBy string

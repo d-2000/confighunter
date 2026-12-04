@@ -207,7 +207,44 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	// Recover this probe's expired leases before looking for new work. A task is
+	// retried until max_attempts, then its run is closed as failed.
+	_, err = tx.Exec(r.Context(), `WITH expired AS (
+		UPDATE jobs SET
+			status=CASE WHEN attempts>=max_attempts THEN 'failed' ELSE 'queued' END,
+			lease_owner=NULL,lease_token=NULL,lease_until=NULL,available_at=now(),
+			last_error_code='lease_expired',
+			completed_at=CASE WHEN attempts>=max_attempts THEN now() ELSE NULL END,
+			updated_at=now()
+		WHERE probe_id=$1::uuid AND queue_name='probe' AND job_type='probe_tcp'
+			AND status='running' AND lease_until<=now()
+		RETURNING id,payload,attempts,status
+	), closed_attempts AS (
+		UPDATE job_attempts a SET finished_at=now(),outcome='lease_expired',error_code='lease_expired'
+		FROM expired e
+		WHERE a.job_id=e.id AND a.attempt_number=e.attempts AND a.finished_at IS NULL
+		RETURNING a.job_id
+	), failed_runs AS (
+		UPDATE test_runs tr SET status='failed',finished_at=now(),error_code='probe_lease_expired'
+		FROM expired e
+		WHERE e.status='failed' AND tr.id=(e.payload->>'test_run_id')::uuid
+			AND tr.status IN ('queued','running')
+		RETURNING tr.id,tr.config_id
+	), failed_results AS (
+		INSERT INTO test_results(run_id,config_id,stage,status,error_code)
+		SELECT id,config_id,'tcp_connect','failed','probe_lease_expired' FROM failed_runs
+		RETURNING run_id
+	)
+	INSERT INTO job_events(job_id,event_type,actor,metadata)
+	SELECT id,'lease_expired','probe-lease-reaper',jsonb_build_object('attempt',attempts,'status',status)
+	FROM expired`, id)
+	if err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe lease recovery failed")
+		return
+	}
+
 	var jobID, rawPayload, leaseToken string
+	var attempt int
 	err = tx.QueryRow(r.Context(), `WITH candidate AS (
 		SELECT id FROM jobs WHERE probe_id=$1::uuid AND queue_name='probe' AND job_type='probe_tcp'
 			AND status='queued' AND available_at<=now()
@@ -215,7 +252,7 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 	) UPDATE jobs j SET status='running',attempts=attempts+1,lease_owner='probe:'||$1,
 		lease_token=gen_random_uuid(),lease_until=now()+interval '2 minutes',started_at=COALESCE(started_at,now()),updated_at=now()
 		FROM candidate c WHERE j.id=c.id
-		RETURNING j.id::text,j.payload::text,j.lease_token::text`, id).Scan(&jobID, &rawPayload, &leaseToken)
+		RETURNING j.id::text,j.payload::text,j.lease_token::text,j.attempts`, id).Scan(&jobID, &rawPayload, &leaseToken, &attempt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.Commit(r.Context()); err != nil {
 			writeAuthError(w, http.StatusInternalServerError, "probe queue unavailable")
@@ -234,7 +271,15 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusInternalServerError, "probe task payload is invalid")
 		return
 	}
-	if _, err := tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,'claimed',$2,'{}'::jsonb)", jobID, "probe:"+id); err != nil {
+	if _, err := tx.Exec(r.Context(), "INSERT INTO job_attempts(job_id,attempt_number,worker_id) VALUES($1::uuid,$2,$3)", jobID, attempt, "probe:"+id); err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe task attempt could not be recorded")
+		return
+	}
+	if _, err := tx.Exec(r.Context(), "UPDATE test_runs SET status='running',started_at=COALESCE(started_at,now()) WHERE id=$1::uuid AND config_id=$2::uuid AND probe_id=$3::uuid AND status IN ('queued','running')", payload.TestRunID, payload.ConfigID, id); err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe test run could not be started")
+		return
+	}
+	if _, err := tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,'claimed',$2,jsonb_build_object('attempt',$3::int))", jobID, "probe:"+id, attempt); err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe task could not be claimed")
 		return
 	}

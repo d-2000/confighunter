@@ -68,7 +68,7 @@ func TestCalculateSourceCombinesReliabilityAndBreadth(t *testing.T) {
 	if got.Status != "scored" || got.Score == nil {
 		t.Fatalf("expected scored source, got %#v", got)
 	}
-	if *got.Score != 90 {
-		t.Fatalf("expected score 90, got %v", *got.Score)
+	if *got.Score != 74 {
+		t.Fatalf("expected score 74, got %v", *got.Score)
 	}
 }

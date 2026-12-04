@@ -629,6 +629,6 @@ func TestIsolatedBenchmarkStorePersistsMetadataAndGuardsTerminalRuns(t *testing.
 		t.Fatal(err)
 	}
 	if runStatus != "succeeded" || count != 1 || stage != "isolated_proxy" || resultStatus != "success" || duration != 250 {
-		t.Fatalf("persisted isolated result = run:%s count:%d stage:%s status:%s latency:%v", runStatus, count, stage, resultStatus, duration)
+		t.Fatalf("persisted isolated result = run:%s count:%d stage:%s status:%s duration_ms:%v", runStatus, count, stage, resultStatus, duration)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -168,6 +169,54 @@ type ContextDialer interface {
 type Gateway struct {
 	Registry *Registry
 	Dialer   ContextDialer
+
+	mu     sync.Mutex
+	active map[*activeTunnel]struct{}
+	closed bool
+}
+
+type activeTunnel struct {
+	client   net.Conn
+	upstream net.Conn
+}
+
+func (g *Gateway) register(tunnel *activeTunnel) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		_ = tunnel.client.Close()
+		_ = tunnel.upstream.Close()
+		return false
+	}
+	if g.active == nil {
+		g.active = make(map[*activeTunnel]struct{})
+	}
+	g.active[tunnel] = struct{}{}
+	return true
+}
+
+func (g *Gateway) unregister(tunnel *activeTunnel) {
+	g.mu.Lock()
+	delete(g.active, tunnel)
+	g.mu.Unlock()
+}
+
+// Close terminates all hijacked CONNECT tunnels and prevents new ones from
+// being registered. Call it after shutting down the HTTP listeners.
+func (g *Gateway) Close() {
+	g.mu.Lock()
+	g.closed = true
+	tunnels := make([]*activeTunnel, 0, len(g.active))
+	for tunnel := range g.active {
+		tunnels = append(tunnels, tunnel)
+	}
+	g.active = nil
+	g.mu.Unlock()
+
+	for _, tunnel := range tunnels {
+		_ = tunnel.client.Close()
+		_ = tunnel.upstream.Close()
+	}
 }
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -219,6 +268,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer client.Close()
+	tunnel := &activeTunnel{client: client, upstream: upstream}
+	if !g.register(tunnel) {
+		return
+	}
+	defer g.unregister(tunnel)
 	if _, err := rw.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
 		return
 	}

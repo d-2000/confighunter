@@ -106,6 +106,7 @@ func run() error {
 			}
 		}
 	}
+	gateway.Close()
 	for served < 2 {
 		if err := <-serveErrors; err != nil && runErr == nil {
 			runErr = fmt.Errorf("egress gateway listener stopped: %w", err)

@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/netip"
@@ -34,8 +35,9 @@ type Provider interface {
 
 // Context contains bounded query options only; providers receive no database or shell access.
 type Context struct {
-	Query string
-	Limit int
+	Query          string
+	Limit          int
+	RequestContext context.Context
 }
 
 type Result struct {

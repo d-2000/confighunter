@@ -48,7 +48,7 @@ func (m *SourceBatchManager) Preview(ctx context.Context, sourceType SourceType,
 	if provider == nil {
 		return SourceBatchReport{}, errors.New("discovery: unsupported source provider")
 	}
-	result, err := provider.DiscoverBatch(Context{Query: input, Limit: limit})
+	result, err := provider.DiscoverBatch(Context{Query: input, Limit: limit, RequestContext: ctx})
 	if err != nil {
 		return SourceBatchReport{}, err
 	}
@@ -72,7 +72,7 @@ func (m *SourceBatchManager) Register(ctx context.Context, sourceType SourceType
 	if provider == nil {
 		return SourceBatchReport{}, errors.New("discovery: unsupported source provider")
 	}
-	result, err := provider.DiscoverBatch(Context{Query: input, Limit: limit})
+	result, err := provider.DiscoverBatch(Context{Query: input, Limit: limit, RequestContext: ctx})
 	if err != nil {
 		return SourceBatchReport{}, err
 	}

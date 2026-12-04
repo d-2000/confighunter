@@ -16,9 +16,11 @@ Implemented adapters:
 - GitHub file URLs: accepts public GitHub blob/raw file URLs and converts blob URLs to raw.githubusercontent.com URLs. Repository landing pages are rejected because they are HTML, not feed content.
 - Web URL lists: accepts explicitly supplied HTTPS source URLs.
 - Source batch manager: read-only preview validates and canonicalizes candidates, detects duplicates within the submitted batch and against PostgreSQL, and reports rejected entries. Registration is a separate explicit call and inserts the accepted candidates in one transaction.
-- Telegram: allowlisted channel registry remains a separate pending implementation.
+- Telegram: allowlisted channel registry remains a separate pending implementation. The Bot API can deliver channel posts only from channels where the bot is a member; arbitrary public-channel history discovery is not available through the Bot API. The preferred first implementation is Bot API ingestion for explicitly allowlisted channels where the ConfigHunter bot is added. A separate optional MTProto/TDLib adapter can later read public channels using a dedicated service account and securely stored session, after explicit user approval. Do not scrape Telegram's web preview as a primary source because it is not a stable ingestion API.
 
-The current GitHub adapter does not perform repository search or discover arbitrary files. GitHub API search requires a separately designed bounded query/rate-limit strategy. The unauthenticated REST API has a primary request limit and search-specific limits; do not treat it as an unlimited crawler.
+The GitHub provider now supports two explicit modes: supplied file URLs, and bounded repository search through the public REST API. Search mode makes one repository-search request and inspects at most one repository tree, then returns only likely subscription/config file URLs. It never downloads candidate files; the existing guarded Collector performs that later. It rejects incomplete search/tree responses, archived repositories, forks, unsafe paths, oversized files, and truncated trees. The API client must be built from the existing guarded Collector. Search requests are serialized with a two-minute per-process interval, giving a conservative ceiling of 30 searches/hour (two API requests per search). A 403/429 stops the operation; no automatic retry is attempted. This is intentionally conservative for unauthenticated use and is not a distributed limiter if the API is later scaled to multiple replicas.
+
+GitHub documents an unauthenticated primary REST limit of 60 requests/hour and a search-specific limit of 10 requests/minute. Search code requires authentication, so ConfigHunter does not use code search or require a personal access token for this discovery path. A future authenticated GitHub App can be considered only if the product needs higher throughput; it is not a prerequisite.
 
 Use existing sources and source_snapshots. Lifecycle: pending -> active -> paused/disabled/blocked/retired. A candidate is normalized and deduplicated before insertion as pending. Collection is separate. A source becomes active only after successful recorded collection.
 
@@ -60,7 +62,7 @@ The current API has no admin authentication. Source/config write routes must rem
 2. [x] Config intake service and additive migration for private-by-default metadata.
 3. [x] GitHub file and Web URL-list adapters, plus source batch preview/registration.
 4. [x] Initial Xray/sing-box outbound JSON support and legacy Shadowsocks normalization.
-5. [ ] GitHub API repository search and Telegram ingestion method decision.
+5. [x] Bounded GitHub API repository/tree search; Telegram ingestion method decision documented (Bot API allowlist first, optional MTProto later).
 6. [ ] Admin authentication, then protected management API.
 7. [ ] Admin UI and bulk workflows.
 

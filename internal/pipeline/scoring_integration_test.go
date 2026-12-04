@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -145,6 +144,6 @@ func TestRegionalScoringMigrationRejectsMalformedRegion(t *testing.T) {
 		t.Fatalf("migration rejected valid region label: %v", err)
 	}
 	if runID == "" {
-		t.Fatal(fmt.Errorf("valid region insert returned empty run ID"))
+		t.Fatal("valid region insert returned empty run ID")
 	}
 }

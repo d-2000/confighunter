@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -267,7 +268,9 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload probeTaskPayload
-	if err := json.Unmarshal([]byte(rawPayload), &payload); err != nil || payload.ConfigID == "" || payload.TestRunID == "" {
+	if err := json.Unmarshal([]byte(rawPayload), &payload); err != nil ||
+		payload.ConfigID == "" || payload.TestRunID == "" ||
+		!pipeline.ValidateBenchmarkTarget(payload.Host, payload.Port) {
 		writeAuthError(w, http.StatusInternalServerError, "probe task payload is invalid")
 		return
 	}
@@ -275,8 +278,13 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusInternalServerError, "probe task attempt could not be recorded")
 		return
 	}
-	if _, err := tx.Exec(r.Context(), "UPDATE test_runs SET status='running',started_at=COALESCE(started_at,now()) WHERE id=$1::uuid AND config_id=$2::uuid AND probe_id=$3::uuid AND status IN ('queued','running')", payload.TestRunID, payload.ConfigID, id); err != nil {
+	runTag, err := tx.Exec(r.Context(), "UPDATE test_runs SET status='running',started_at=COALESCE(started_at,now()) WHERE id=$1::uuid AND config_id=$2::uuid AND probe_id=$3::uuid AND status IN ('queued','running')", payload.TestRunID, payload.ConfigID, id)
+	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe test run could not be started")
+		return
+	}
+	if runTag.RowsAffected() != 1 {
+		writeAuthError(w, http.StatusConflict, "probe test run is no longer claimable")
 		return
 	}
 	if _, err := tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,'claimed',$2,jsonb_build_object('attempt',$3::int))", jobID, "probe:"+id, attempt); err != nil {

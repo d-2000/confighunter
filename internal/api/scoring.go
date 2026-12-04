@@ -74,7 +74,7 @@ func (h ScoringHandler) list(w http.ResponseWriter, r *http.Request, configs boo
 	}
 
 	query := `
-		SELECT source_id::text, NULL::text, score, confidence, status,
+		SELECT source_id::text, ''::text, score, confidence, status,
 			observations_count, calculated_at, components
 		FROM source_scores
 		WHERE is_current
@@ -99,7 +99,7 @@ func (h ScoringHandler) list(w http.ResponseWriter, r *http.Request, configs boo
 	items := make([]map[string]any, 0)
 	for rows.Next() {
 		var id string
-		var region *string
+		var region string
 		var score *float64
 		var confidence float64
 		var status string

@@ -149,7 +149,6 @@ func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID
 	return nil
 }
 
-
 func (p *Processor) failBenchmarkRun(ctx context.Context, testRunID string) error {
 	_, err := p.db.Exec(ctx, `UPDATE test_runs SET status='failed', finished_at=now()
 		WHERE id=$1::uuid AND status IN ('queued','running')`, testRunID)

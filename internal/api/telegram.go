@@ -70,7 +70,8 @@ func (h TelegramHandler) webhook(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusUnauthorized, "webhook authentication failed")
 		return
 	}
-	if !isJSONRequest(r) {
+	contentType := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]))
+	if contentType != "application/json" {
 		writeAuthError(w, http.StatusUnsupportedMediaType, "application/json is required")
 		return
 	}

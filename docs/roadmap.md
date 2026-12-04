@@ -37,8 +37,8 @@
 - [x] Additive schema for display name, notes, tags, and private/curated/public visibility.
 - [x] Transactional manual-import service reusing the existing encryption envelope.
 - [x] Database-level duplicate reporting in import preview and import results.
-- [ ] Config list/detail/edit/status/metadata APIs.
-- [ ] Bulk import preview/confirmation UI and audit integration.
+- [x] Admin-only Config list/detail/metadata/status APIs with pagination and filters; payloads never exposed.
+- [x] Protected bulk import preview/confirmation API with transactional audit records; UI remains pending.
 
 ## P3.8 — Administrator authentication
 - [x] Administrator, recovery-code, session, bootstrap-token, and login-attempt schema (migration 000006).
@@ -52,7 +52,9 @@
 - [x] Production server keyring requirement and read-only keyring mount; explicit ops-only bootstrap service.
 - [x] PostgreSQL integration coverage for one-time bootstrap/setup, TOTP replay, recovery-code single-use, session creation/revocation, CSRF, and persistent login throttling.
 - [ ] Concurrent bootstrap/login races, session expiry edge cases, and full security regression review.
-- [ ] Reusable administrator authorization middleware and protected Config Manager management APIs.
+- [x] Reusable session authorization middleware with CSRF, same-origin and Fetch Metadata checks.
+- [x] Protected Config Manager read/update/import APIs with transactional audit events.
+- [ ] Source Manager APIs and additional admin operations.
 - [ ] Admin panel login/setup screens and recovery-code handling UX.
 
 ## P4 — Controlled testing

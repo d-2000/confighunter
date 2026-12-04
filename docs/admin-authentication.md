@@ -1,6 +1,6 @@
 # Administrator authentication
 
-Status: backend authentication flows are implemented in the repository; PostgreSQL end-to-end tests, reusable management authorization middleware, and the admin UI remain follow-up work. Nothing is deployed or provisioned on the VPS.
+Status: backend authentication, reusable administrator authorization middleware, and protected Config Manager APIs are implemented. Admin UI and additional Source Manager APIs remain follow-up work. Nothing is deployed or provisioned on the VPS.
 
 ## Security model
 
@@ -14,7 +14,7 @@ Status: backend authentication flows are implemented in the repository; PostgreS
 - The CSRF token is returned at login and also set in a SameSite=Strict, non-HttpOnly cookie so a same-origin browser client can copy it into X-CSRF-Token. Mutating authenticated requests validate the token against the digest bound to the session.
 - Login failures are persisted using hashes of the normalized username+remote-peer identifier and remote-peer identifier. Five failed attempts in a rolling 15-minute window trigger throttling. The API deliberately does not trust forwarded-IP headers. Behind Cloudflare Tunnel, the API may see the tunnel connector rather than the visitor; validate this behavior before public exposure because throttling can be shared across all requests arriving through that connector. Raw IP addresses, submitted passwords, TOTP values, and recovery codes are never logged or persisted.
 - Authentication endpoints accept JSON only and reject a supplied cross-origin Origin. No CORS origins are enabled.
-- Health/readiness endpoints remain public. No Config Manager or other management HTTP routes are exposed yet.
+- Health/readiness remain public. Config Manager routes are mounted below `/admin/` and always pass through administrator session validation. Mutating requests require a session-bound CSRF header and matching CSRF cookie; supplied Origin and Fetch Metadata are checked.
 
 ## First-admin bootstrap
 
@@ -36,6 +36,16 @@ The bootstrap command does not start automatically and is not part of the server
 - `POST /auth/logout`: requires a valid session and matching `X-CSRF-Token`; revokes the session and clears both cookies.
 
 There is no password-only fallback. Invalid credentials produce a generic response. The session token is never returned in JSON.
+
+## Protected Config Manager API
+
+- `GET /admin/configs`: paginated metadata list; optional `protocol`, `status`, `visibility`, `tag`, `limit`, and `offset` filters.
+- `GET /admin/configs/{id}`: metadata and aggregate version/source counts only.
+- `PATCH /admin/configs/{id}`: edit display name, notes, tags, visibility (`private` or `curated`), and manager-controlled status (`candidate`, `disabled`, `rejected`).
+- `POST /admin/configs/import/preview`: parse a bounded JSON text batch and return accepted/duplicate/rejected/existing counts without writes.
+- `POST /admin/configs/import`: re-parse and atomically persist the batch, then write an audit event in the same transaction.
+
+No endpoint returns encrypted payloads or plaintext connection links. Admins cannot manually mark a config `verified` or `public`; those transitions are reserved for benchmark and publishing workflows. Source Manager APIs are not yet exposed.
 
 ## Runtime keyring
 

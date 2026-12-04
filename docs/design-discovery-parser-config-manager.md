@@ -6,7 +6,7 @@
 
 The repository has PostgreSQL tables for sources, source snapshots, configs, versions, source-config links, and jobs; a guarded HTTPS Collector; a leased/retrying worker; encrypted config versions; and an initial URI-line parser.
 
-The HTTP API currently exposes health and readiness only. No management routes are exposed because admin authentication is not yet implemented.
+The HTTP API exposes public health/readiness and authentication endpoints. Config Manager routes are mounted only beneath a reusable administrator-session middleware; unauthenticated or CSRF-invalid requests are rejected before reaching handlers.
 
 ## Discovery
 
@@ -24,7 +24,7 @@ GitHub documents an unauthenticated primary REST limit of 60 requests/hour and a
 
 Use existing sources and source_snapshots. Lifecycle: pending -> active -> paused/disabled/blocked/retired. A candidate is normalized and deduplicated before insertion as pending. Collection is separate. A source becomes active only after successful recorded collection.
 
-No bulk registration path automatically enqueues collection jobs. Source write endpoints remain absent until admin authentication and audited authorization exist.
+No bulk registration path automatically enqueues collection jobs. Source write endpoints remain absent until their dedicated audited APIs are implemented.
 
 ## Parser
 
@@ -54,7 +54,7 @@ Manual imports are linked to a disabled synthetic manual source so they cannot a
 
 Management metadata: display name, notes, tags, and visibility (private, curated, public). Publication remains a separate explicit workflow.
 
-The current API has no admin authentication. Source/config write routes must remain absent until username/password authentication, password hashing, rate limits, secure sessions, TOTP/recovery, CSRF/origin policy, and audit are implemented. Future DTOs must never return encrypted payload bytes or raw secrets.
+Config Manager API routes are administrator-only and require a valid session plus CSRF protection for mutations. DTOs expose metadata and counts only; encrypted payload bytes and raw connection strings are never returned. Import and metadata changes write audit events in the same database transaction. Public visibility and verified status remain system-controlled until a separate publishing/benchmark workflow exists.
 
 ## Delivery sequence
 
@@ -63,7 +63,7 @@ The current API has no admin authentication. Source/config write routes must rem
 3. [x] GitHub file and Web URL-list adapters, plus source batch preview/registration.
 4. [x] Initial Xray/sing-box outbound JSON support and legacy Shadowsocks normalization.
 5. [x] Bounded GitHub API repository/tree search; Telegram ingestion method decision documented (Bot API allowlist first, optional MTProto later).
-6. [ ] Admin authentication, then protected management API.
+6. [x] Admin authentication and protected Config Manager API; Source Manager endpoints remain pending.
 7. [ ] Admin UI and bulk workflows.
 
 ## Acceptance criteria

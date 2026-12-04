@@ -13,6 +13,7 @@ import (
 	"github.com/d-2000/confighunter/internal/api"
 	"github.com/d-2000/confighunter/internal/auth"
 	"github.com/d-2000/confighunter/internal/config"
+	"github.com/d-2000/confighunter/internal/configmanager"
 	"github.com/d-2000/confighunter/internal/logging"
 	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/d-2000/confighunter/internal/storage"
@@ -56,6 +57,17 @@ func main() {
 			os.Exit(1)
 		}
 		(api.AuthHandler{Service: authService, SecureCookie: cfg.AppEnv == "production"}).Register(mux)
+
+		configManager, err := configmanager.New(db, envelope)
+		if err != nil {
+			log.Error("initialize config manager", "error", err)
+			os.Exit(1)
+		}
+		adminMux := http.NewServeMux()
+		(api.ConfigHandler{Manager: configManager}).Register(adminMux)
+		mux.Handle("/admin/", (api.AdminMiddleware{
+			Service: authService, SecureOrigin: cfg.AppEnv == "production",
+		}).Wrap(adminMux))
 	} else if cfg.AppEnv == "production" {
 		log.Error("production server requires CONFIG_ENCRYPTION_ACTIVE_KEY_ID and CONFIG_ENCRYPTION_KEYS_FILE")
 		os.Exit(1)

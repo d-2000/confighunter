@@ -64,6 +64,7 @@ jobs:
         run: |
           for script in ops/*.sh; do bash -n "$script"; done
           export APP_VERSION=ci
+          export COMPOSE_PROJECT_NAME="confighunter-ci-${GITHUB_RUN_ID}"
           export POSTGRES_PASSWORD=ci-only-admin-password
           export APP_DB_PASSWORD=ci-only-app-password
           export POSTGRES_BIND_PORT=55432
@@ -109,7 +110,7 @@ jobs:
             echo "Runtime database role unexpectedly has DDL privileges"
             exit 1
           fi
-          # GitHub-hosted runners are ephemeral; Compose containers are removed with the job VM.
+          docker compose down -v
       - name: Test backup directory isolation
         run: |
           test_root="$(mktemp -d)"

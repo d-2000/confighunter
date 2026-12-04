@@ -40,7 +40,16 @@ func (a *SafeGitHubAPI) Get(ctx context.Context, rawURL string) ([]byte, error) 
 	if a == nil || a.fetcher == nil {
 		return nil, errors.New("discovery: GitHub API client is not initialized")
 	}
-	result, err := a.fetcher.Fetch(ctx, "github-discovery", rawURL, githubAPIMaxBody)
+	u, err := url.Parse(rawURL)
+	if err != nil || u == nil || !strings.EqualFold(u.Scheme, "https") ||
+		!strings.EqualFold(u.Hostname(), "api.github.com") || u.User != nil ||
+		(u.Port() != "" && u.Port() != "443") {
+		return nil, errors.New("discovery: GitHub API URL is outside the allowed origin")
+	}
+	if u.Path != "/search/repositories" && !strings.Contains(u.Path, "/git/trees/") {
+		return nil, errors.New("discovery: GitHub API endpoint is not allowed")
+	}
+	result, err := a.fetcher.Fetch(ctx, "github-discovery", u.String(), githubAPIMaxBody)
 	if err != nil {
 		var statusErr *collector.HTTPStatusError
 		if errors.As(err, &statusErr) && (statusErr.StatusCode == 403 || statusErr.StatusCode == 429) {
@@ -53,15 +62,29 @@ func (a *SafeGitHubAPI) Get(ctx context.Context, rawURL string) ([]byte, error) 
 
 type GitHubSearchProvider struct {
 	api GitHubAPI
-	mu sync.Mutex
-	lastSearchTime time.Time
+	gate *githubSearchGate
 }
+
+type githubSearchGate struct {
+	mu sync.Mutex
+	next time.Time
+	interval time.Duration
+}
+
+var defaultGitHubSearchGate = &githubSearchGate{interval: githubSearchInterval}
 
 func NewGitHubSearchProvider(api GitHubAPI) (*GitHubSearchProvider, error) {
 	if api == nil {
 		return nil, errors.New("discovery: GitHub API client is required")
 	}
-	return &GitHubSearchProvider{api: api}, nil
+	return newGitHubSearchProvider(api, defaultGitHubSearchGate)
+}
+
+func newGitHubSearchProvider(api GitHubAPI, gate *githubSearchGate) (*GitHubSearchProvider, error) {
+	if api == nil || gate == nil {
+		return nil, errors.New("discovery: GitHub API client and search gate are required")
+	}
+	return &GitHubSearchProvider{api: api, gate: gate}, nil
 }
 
 func (*GitHubSearchProvider) Type() SourceType { return SourceGitHub }
@@ -75,7 +98,7 @@ func (p *GitHubSearchProvider) Discover(ctx Context) ([]Candidate, error) {
 // repository tree. It never downloads candidate files; the guarded Collector
 // remains the only component allowed to fetch their contents.
 func (p *GitHubSearchProvider) DiscoverBatch(input Context) (Result, error) {
-	if p == nil || p.api == nil {
+	if p == nil || p.api == nil || p.gate == nil {
 		return Result{}, errors.New("discovery: GitHub search provider is not initialized")
 	}
 	query := strings.TrimSpace(input.Query)
@@ -170,22 +193,25 @@ func (p *GitHubSearchProvider) DiscoverBatch(input Context) (Result, error) {
 }
 
 func (p *GitHubSearchProvider) waitForSearchSlot(ctx context.Context) error {
-	p.mu.Lock()
+	p.gate.mu.Lock()
 	now := time.Now()
-	wait := time.Duration(0)
-	if !p.lastSearchTime.IsZero() { wait = githubSearchInterval - now.Sub(p.lastSearchTime) }
+	slot := p.gate.next
+	if slot.Before(now) {
+		slot = now
+	}
+	p.gate.next = slot.Add(p.gate.interval)
+	wait := slot.Sub(now)
+	p.gate.mu.Unlock()
 	if wait <= 0 {
-		p.lastSearchTime = now
-		p.mu.Unlock()
 		return nil
 	}
-	p.lastSearchTime = now.Add(wait)
-	p.mu.Unlock()
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
-	case <-ctx.Done(): return ctx.Err()
-	case <-timer.C: return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }
 

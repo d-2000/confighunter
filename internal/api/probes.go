@@ -345,13 +345,25 @@ func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {
 	if input.Status == "success" {
 		runStatus = "succeeded"
 	}
-	tag, err := tx.Exec(r.Context(), "UPDATE test_runs SET status=$1,started_at=COALESCE(started_at,now()),finished_at=now(),error_code=NULLIF($2,''),region=$6 WHERE id=$3::uuid AND probe_id=$4::uuid AND config_id=$5::uuid", runStatus, input.ErrorCode, runID, id, configID, region)
+	tag, err := tx.Exec(r.Context(), "UPDATE test_runs SET status=$1,started_at=COALESCE(started_at,now()),finished_at=now(),error_code=NULLIF($2,''),region=$6 WHERE id=$3::uuid AND probe_id=$4::uuid AND config_id=$5::uuid AND status='running'", runStatus, input.ErrorCode, runID, id, configID, region)
 	if err != nil || tag.RowsAffected() != 1 {
-		writeAuthError(w, http.StatusInternalServerError, "probe run could not be completed")
+		writeAuthError(w, http.StatusConflict, "probe run is no longer active")
 		return
 	}
-	_, err = tx.Exec(r.Context(), `UPDATE jobs SET status='succeeded',completed_at=now(),lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=now()
-		WHERE id=$1::uuid AND status='running' AND lease_token=$2::uuid`, r.PathValue("id"), strings.TrimSpace(r.Header.Get("X-Probe-Lease")))
+	tag, err = tx.Exec(r.Context(), `UPDATE jobs SET status='succeeded',completed_at=now(),lease_owner=NULL,lease_token=NULL,lease_until=NULL,updated_at=now()
+		WHERE id=$1::uuid AND status='running' AND lease_owner=$2 AND lease_token=$3::uuid AND lease_until>now()`, r.PathValue("id"), "probe:"+id, strings.TrimSpace(r.Header.Get("X-Probe-Lease")))
+	if err != nil || tag.RowsAffected() != 1 {
+		writeAuthError(w, http.StatusConflict, "probe job lease was lost before completion")
+		return
+	}
+	tag, err = tx.Exec(r.Context(), `UPDATE job_attempts a SET finished_at=now(),outcome='succeeded',
+		error_code=NULLIF($1,''),duration_ms=GREATEST(0,floor(extract(epoch FROM (now()-a.started_at))*1000))::bigint
+		FROM jobs j WHERE a.job_id=j.id AND a.job_id=$2::uuid AND a.attempt_number=j.attempts AND a.finished_at IS NULL`,
+		input.ErrorCode, r.PathValue("id"))
+	if err != nil || tag.RowsAffected() != 1 {
+		writeAuthError(w, http.StatusInternalServerError, "probe attempt history could not be completed")
+		return
+	}
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe job could not be completed")
 		return

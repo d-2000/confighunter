@@ -56,6 +56,13 @@ func TestParseSingBoxJSONSupportsProtocolCredentialShapes(t *testing.T) {
 	if got.Configs[2].Protocol != "ss" {
 		t.Fatalf("Shadowsocks protocol = %q", got.Configs[2].Protocol)
 	}
+	var shadowsocks map[string]any
+	if err := json.Unmarshal(got.Configs[2].Canonical, &shadowsocks); err != nil {
+		t.Fatal(err)
+	}
+	if shadowsocks["type"] != "shadowsocks" {
+		t.Fatalf("canonical engine type = %#v, want shadowsocks", shadowsocks["type"])
+	}
 }
 
 func TestParseSingBoxJSONRejectsInvalidPortAndMissingCredentials(t *testing.T) {
@@ -83,5 +90,17 @@ func TestParseLegacyShadowsocksBase64URI(t *testing.T) {
 	}
 	if strings.Contains(string(got.Configs[0].Canonical), encoded) {
 		t.Fatal("legacy base64 wrapper should be normalized to SIP002 URI")
+	}
+}
+
+func TestParseBase64WrappedSingBoxJSON(t *testing.T) {
+	plain := []byte(`{"outbounds":[{"type":"vless","server":"node.example.org","server_port":443,"uuid":"11111111-1111-4111-8111-111111111111"}]}`)
+	encoded := base64.StdEncoding.EncodeToString(plain)
+	got, err := ParseConfigBatch([]byte(encoded))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Accepted != 1 || got.Configs[0].Protocol != "vless" {
+		t.Fatalf("unexpected report: %+v", got)
 	}
 }

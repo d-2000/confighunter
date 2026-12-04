@@ -50,7 +50,8 @@
 - [x] Password + TOTP/recovery-code login, opaque database-digest sessions, HttpOnly/SameSite cookies, and logout revocation.
 - [x] CSRF token validation, same-origin JSON request checks, and persistent username/IP login throttling.
 - [x] Production server keyring requirement and read-only keyring mount; explicit ops-only bootstrap service.
-- [ ] PostgreSQL end-to-end authentication tests, session expiry/revocation edge cases, and security regression review.
+- [x] PostgreSQL integration coverage for one-time bootstrap/setup, TOTP replay, recovery-code single-use, session creation/revocation, CSRF, and persistent login throttling.
+- [ ] Concurrent bootstrap/login races, session expiry edge cases, and full security regression review.
 - [ ] Reusable administrator authorization middleware and protected Config Manager management APIs.
 - [ ] Admin panel login/setup screens and recovery-code handling UX.
 

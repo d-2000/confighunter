@@ -12,7 +12,7 @@ Status: backend authentication flows are implemented in the repository; PostgreS
 - Session, CSRF, and bootstrap tokens are 256-bit opaque random values. Only SHA-256 digests are persisted.
 - Session cookies are HttpOnly, SameSite=Strict, Path=/, and expire after 12 hours. They are Secure when APP_ENV=production.
 - The CSRF token is returned at login and also set in a SameSite=Strict, non-HttpOnly cookie so a same-origin browser client can copy it into X-CSRF-Token. Mutating authenticated requests validate the token against the digest bound to the session.
-- Login failures are persisted using hashes of normalized username+source IP and source IP identifiers. Five failed attempts in a rolling 15-minute window trigger throttling. Raw IP addresses, submitted passwords, TOTP values, and recovery codes are never logged or persisted.
+- Login failures are persisted using hashes of the normalized username+remote-peer identifier and remote-peer identifier. Five failed attempts in a rolling 15-minute window trigger throttling. The API deliberately does not trust forwarded-IP headers. Behind Cloudflare Tunnel, the API may see the tunnel connector rather than the visitor; validate this behavior before public exposure because throttling can be shared across all requests arriving through that connector. Raw IP addresses, submitted passwords, TOTP values, and recovery codes are never logged or persisted.
 - Authentication endpoints accept JSON only and reject a supplied cross-origin Origin. No CORS origins are enabled.
 - Health/readiness endpoints remain public. No Config Manager or other management HTTP routes are exposed yet.
 
@@ -55,6 +55,6 @@ In production, the server refuses to start if either setting is absent or the ke
 
 ## Remaining verification
 
-- PostgreSQL integration tests for first-admin race conditions, setup-token single use, TOTP replay, recovery-code single use, persistent rate limiting, session expiry/revocation, and CSRF.
+- PostgreSQL integration tests cover one-time bootstrap/setup, TOTP replay, recovery-code single use, session creation/revocation, CSRF, and persistent rate limiting. Concurrent bootstrap/login races and session-expiry edge cases still need dedicated tests.
 - Security review of proxy/source-IP assumptions before public exposure through Cloudflare Tunnel.
 - Admin panel setup/login/logout and recovery-code UX.

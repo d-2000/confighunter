@@ -14,21 +14,27 @@
 - [x] Candidate normalization and safe URL validation.
 - [x] Source registration/deduplication repository and filtered listing/status operations.
 - [x] Rate-limited collector and content snapshots.
-- [ ] GitHub discovery provider.
+- [x] GitHub file-URL provider; GitHub blob links are normalized to raw content URLs.
+- [x] Web URL-list provider and read-only bulk preview with database duplicate detection.
+- [x] Atomic bulk source registration; registration does not automatically enqueue collection.
+- [ ] GitHub API-based repository search and automated feed discovery.
 - [ ] Telegram allowlisted channel ingestion; automated public-channel discovery remains blocked on a supported access-method decision.
-- [ ] Web discovery adapter and source bulk preview/confirmation workflow.
 
 ## P3 — Parsing and deduplication
 - [x] URI-line parsing for the currently supported schemes.
 - [x] Base64-wrapped text subscription parsing and VMess Base64 JSON parsing.
 - [x] Batch preview counts for accepted, duplicate, and rejected entries.
 - [x] SHA-256 canonical fingerprints and fragment/VMess remark normalization.
-- [ ] Broader Xray/sing-box JSON and subscription-format coverage with protocol-specific fixtures.
+- [x] Initial sing-box outbound JSON parsing for VLESS, VMess, Trojan, Shadowsocks, Hysteria2, and TUIC.
+- [x] Initial Xray outbound JSON parsing for VLESS, VMess, Trojan, and Shadowsocks.
+- [x] Legacy Base64 Shadowsocks URI normalization.
+- [ ] Broader Xray/sing-box compatibility fixtures and additional subscription formats.
 - [ ] Canonicalization versioning policy and comprehensive regression corpus.
 
 ## P3.5 — Config Manager foundation
 - [x] Additive schema for display name, notes, tags, and private/curated/public visibility.
 - [x] Transactional manual-import service reusing the existing encryption envelope.
+- [x] Database-level duplicate reporting in import preview and import results.
 - [ ] Config list/detail/edit/status/metadata APIs.
 - [ ] Admin authentication and authorization before any management endpoint is exposed.
 - [ ] Bulk import preview/confirmation UI and audit integration.

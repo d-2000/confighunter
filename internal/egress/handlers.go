@@ -1,6 +1,7 @@
 package egress
 
 import (
+	"errors"
 	"net/http"
 )
 
@@ -24,7 +25,7 @@ func NewControlHandler(registry *Registry, gateway *Gateway, authenticator *Auth
 // It must be bound to the runner-facing private network, separate from control.
 func NewDataHandler(gateway *Gateway) (http.Handler, error) {
 	if gateway == nil || gateway.Registry == nil {
-		return nil, http.ErrServerClosed
+		return nil, errors.New("egress: gateway with registry is required")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodConnect {

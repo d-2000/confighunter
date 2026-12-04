@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -33,7 +34,7 @@ func NewIsolatedBenchmarkStore(db *pgxpool.Pool, envelope *Envelope) (*IsolatedB
 }
 
 func (s *IsolatedBenchmarkStore) BuildIsolatedPlan(ctx context.Context, configID string) (runner.Plan, error) {
-	if s == nil || s.db == nil || s.envelope == nil || !validUUID(configID) {
+	if s == nil || s.db == nil || s.envelope == nil || !validIsolatedUUID(configID) {
 		return runner.Plan{}, errors.New("pipeline: invalid isolated benchmark config")
 	}
 	var protocol, keyID string
@@ -236,7 +237,7 @@ func pinGeneratedEngineTarget(engine runner.Engine, raw []byte, host, ip string)
 // RecordIsolatedResult persists only bounded, non-secret benchmark metadata.
 // Replacing the stage row makes retries idempotent.
 func (s *IsolatedBenchmarkStore) RecordIsolatedResult(ctx context.Context, runID, configID string, result runner.Result, runErr error) error {
-	if s == nil || s.db == nil || !validUUID(runID) || !validUUID(configID) {
+	if s == nil || s.db == nil || !validIsolatedUUID(runID) || !validUUID(configID) {
 		return errors.New("pipeline: invalid isolated benchmark result identity")
 	}
 	status, code := "success", ""
@@ -281,3 +282,9 @@ func validIsolatedErrorCode(code string) bool {
 	return true
 }
 
+
+func validIsolatedUUID(value string) bool {
+	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' { return false }
+	decoded, err := hex.DecodeString(strings.ReplaceAll(value, "-", ""))
+	return err == nil && len(decoded) == 16
+}

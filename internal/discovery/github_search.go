@@ -61,13 +61,13 @@ func (a *SafeGitHubAPI) Get(ctx context.Context, rawURL string) ([]byte, error) 
 }
 
 type GitHubSearchProvider struct {
-	api GitHubAPI
+	api  GitHubAPI
 	gate *githubSearchGate
 }
 
 type githubSearchGate struct {
-	mu sync.Mutex
-	next time.Time
+	mu       sync.Mutex
+	next     time.Time
 	interval time.Duration
 }
 
@@ -106,25 +106,35 @@ func (p *GitHubSearchProvider) DiscoverBatch(input Context) (Result, error) {
 		return Result{}, errors.New("discovery: GitHub search query must be 1-256 bytes on one line")
 	}
 	limit := input.Limit
-	if limit < 1 { limit = 30 }
-	if limit > 100 { limit = 100 }
+	if limit < 1 {
+		limit = 30
+	}
+	if limit > 100 {
+		limit = 100
+	}
 	ctx := input.RequestContext
-	if ctx == nil { ctx = context.Background() }
-	if err := p.waitForSearchSlot(ctx); err != nil { return Result{}, err }
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := p.waitForSearchSlot(ctx); err != nil {
+		return Result{}, err
+	}
 
 	searchURL := "https://api.github.com/search/repositories?" + url.Values{
 		"q": {query}, "sort": {"updated"}, "order": {"desc"},
 		"per_page": {strconv.Itoa(githubSearchMaxResults)},
 	}.Encode()
 	searchBody, err := p.api.Get(ctx, searchURL)
-	if err != nil { return Result{}, err }
+	if err != nil {
+		return Result{}, err
+	}
 	var search struct {
 		Incomplete bool `json:"incomplete_results"`
-		Items []struct {
-			FullName string `json:"full_name"`
+		Items      []struct {
+			FullName      string `json:"full_name"`
 			DefaultBranch string `json:"default_branch"`
-			Archived bool `json:"archived"`
-			Fork bool `json:"fork"`
+			Archived      bool   `json:"archived"`
+			Fork          bool   `json:"fork"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(searchBody, &search); err != nil {
@@ -133,14 +143,16 @@ func (p *GitHubSearchProvider) DiscoverBatch(input Context) (Result, error) {
 	if search.Incomplete {
 		return Result{}, errors.New("discovery: GitHub search returned incomplete results; narrow the query and retry")
 	}
-	if len(search.Items) == 0 { return Result{}, nil }
+	if len(search.Items) == 0 {
+		return Result{}, nil
+	}
 
 	result := Result{Candidates: make([]Candidate, 0)}
 	var repository *struct {
-		FullName string `json:"full_name"`
+		FullName      string `json:"full_name"`
 		DefaultBranch string `json:"default_branch"`
-		Archived bool `json:"archived"`
-		Fork bool `json:"fork"`
+		Archived      bool   `json:"archived"`
+		Fork          bool   `json:"fork"`
 	}
 	for i := range search.Items {
 		item := &search.Items[i]
@@ -156,13 +168,15 @@ func (p *GitHubSearchProvider) DiscoverBatch(input Context) (Result, error) {
 	treeURL := "https://api.github.com/repos/" + repository.FullName +
 		"/git/trees/" + url.PathEscape(repository.DefaultBranch) + "?recursive=1"
 	treeBody, err := p.api.Get(ctx, treeURL)
-	if err != nil { return Result{}, err }
+	if err != nil {
+		return Result{}, err
+	}
 	var tree struct {
 		Truncated bool `json:"truncated"`
-		Entries []struct {
+		Entries   []struct {
 			Path string `json:"path"`
 			Type string `json:"type"`
-			Size int64 `json:"size"`
+			Size int64  `json:"size"`
 		} `json:"tree"`
 	}
 	if err := json.Unmarshal(treeBody, &tree); err != nil {
@@ -173,7 +187,9 @@ func (p *GitHubSearchProvider) DiscoverBatch(input Context) (Result, error) {
 	}
 	seen := make(map[string]struct{})
 	for _, entry := range tree.Entries {
-		if len(result.Candidates) >= limit { break }
+		if len(result.Candidates) >= limit {
+			break
+		}
 		if entry.Type != "blob" || entry.Size < 0 || entry.Size > githubAPIMaxBody ||
 			!likelySubscriptionPath(entry.Path) || !validGitHubFilePath(entry.Path) {
 			continue
@@ -183,12 +199,20 @@ func (p *GitHubSearchProvider) DiscoverBatch(input Context) (Result, error) {
 			Type: SourceGitHub, URL: rawURL, Name: repository.FullName + "/" + entry.Path,
 			DiscoveredBy: "github_api_search",
 		})
-		if err != nil { result.Rejected++; continue }
-		if _, exists := seen[candidate.URL]; exists { result.Duplicates++; continue }
+		if err != nil {
+			result.Rejected++
+			continue
+		}
+		if _, exists := seen[candidate.URL]; exists {
+			result.Duplicates++
+			continue
+		}
 		seen[candidate.URL] = struct{}{}
 		result.Candidates = append(result.Candidates, candidate)
 	}
-	if len(result.Candidates) == 0 && result.Rejected == 0 { result.Rejected = 1 }
+	if len(result.Candidates) == 0 && result.Rejected == 0 {
+		result.Rejected = 1
+	}
 	return result, nil
 }
 
@@ -217,12 +241,18 @@ func (p *GitHubSearchProvider) waitForSearchSlot(ctx context.Context) error {
 
 func validGitHubRepositoryName(value string) bool {
 	parts := strings.Split(value, "/")
-	if len(parts) != 2 { return false }
+	if len(parts) != 2 {
+		return false
+	}
 	for _, part := range parts {
-		if part == "" || part == "." || part == ".." { return false }
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
 		for _, r := range part {
 			if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
-				!(r >= '0' && r <= '9') && r != '-' && r != '_' && r != '.' { return false }
+				!(r >= '0' && r <= '9') && r != '-' && r != '_' && r != '.' {
+				return false
+			}
 		}
 	}
 	return true
@@ -245,11 +275,17 @@ func validGitHubRef(value string) bool {
 }
 
 func validGitHubFilePath(value string) bool {
-	if value == "" || len(value) > 512 || strings.Contains(value, "\\") || strings.HasPrefix(value, "/") { return false }
+	if value == "" || len(value) > 512 || strings.Contains(value, "\\") || strings.HasPrefix(value, "/") {
+		return false
+	}
 	clean := path.Clean(value)
-	if clean != value || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") { return false }
+	if clean != value || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return false
+	}
 	for _, part := range strings.Split(clean, "/") {
-		if part == "" || part == "." || part == ".." { return false }
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
 	}
 	return true
 }
@@ -258,10 +294,13 @@ func likelySubscriptionPath(value string) bool {
 	base := strings.ToLower(path.Base(value))
 	switch path.Ext(base) {
 	case ".txt", ".yaml", ".yml", ".json", ".conf", ".list":
-	default: return false
+	default:
+		return false
 	}
 	for _, marker := range []string{"sub", "config", "proxy", "clash", "v2ray", "sing-box", "singbox", "xray", "node"} {
-		if strings.Contains(base, marker) { return true }
+		if strings.Contains(base, marker) {
+			return true
+		}
 	}
 	return false
 }
@@ -269,7 +308,9 @@ func likelySubscriptionPath(value string) bool {
 func githubRawFileURL(repository, branch, filePath string) string {
 	escapeSegments := func(value string) string {
 		parts := strings.Split(value, "/")
-		for i := range parts { parts[i] = url.PathEscape(parts[i]) }
+		for i := range parts {
+			parts[i] = url.PathEscape(parts[i])
+		}
 		return strings.Join(parts, "/")
 	}
 	return "https://raw.githubusercontent.com/" + escapeSegments(repository) + "/" +

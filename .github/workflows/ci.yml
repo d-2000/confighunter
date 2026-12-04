@@ -116,6 +116,7 @@ jobs:
             exit 1
           fi
           echo "Runtime database role DDL denial verified"
+          docker compose down -v
           exit 0
       - name: Test backup directory isolation
         run: |

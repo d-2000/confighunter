@@ -86,7 +86,7 @@ func (q *Queue) Claim(ctx context.Context) (*Job, error) {
 	err = tx.QueryRow(ctx, `
 		WITH candidate AS (
 			SELECT id FROM jobs
-			WHERE queue_name = 'collector' AND status = 'queued' AND available_at <= now()
+			WHERE queue_name IN ('collector','benchmark') AND status = 'queued' AND available_at <= now()
 			ORDER BY priority DESC, available_at, created_at
 			LIMIT 1 FOR UPDATE SKIP LOCKED
 		)

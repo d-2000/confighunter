@@ -78,3 +78,12 @@ Batch URL-list adapters are currently wired for GitHub file URLs and Web URLs. G
 Refresh is an explicit action and queues a deduplicated `collect_source` job in the same transaction as its audit event. It is currently supported only for GitHub and Web sources, and only while their status is `pending` or `active`. Telegram ingestion and manual imports use separate pipelines and return an unsupported-operation response rather than pretending to collect.
 
 Source audit events record the actor, action, source ID, and aggregate batch counts or changed field names. They never store submitted batch content or credentials. All source write operations and their audit records are committed atomically.
+
+## Benchmark MVP
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/admin/configs/{id}/benchmark` | Queue a deduplicated quick TCP-connect measurement |
+| GET | `/admin/configs/{id}/benchmarks` | Read up to 20 metadata-only benchmark results |
+
+Only profile `quick` is currently accepted. The worker resolves the config endpoint, rejects non-public DNS answers, pins the connection to the validated IP, and records TCP connect latency or a coarse error code. It does not launch Xray/sing-box, perform proxy handshakes, or mark configs verified. See `docs/benchmark-mvp.md`.

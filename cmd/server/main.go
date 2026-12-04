@@ -76,6 +76,7 @@ func main() {
 		}
 		adminMux := http.NewServeMux()
 		(api.ConfigHandler{Manager: configManager}).Register(adminMux)
+		(api.BenchmarkHandler{DB: db}).Register(adminMux)
 		(api.SourceHandler{Manager: sourceManager}).Register(adminMux)
 		telegramHandler.Configs = configManager
 		telegramHandler.RegisterAdmin(adminMux)

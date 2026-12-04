@@ -39,6 +39,8 @@ func main() {
 
 	mux := http.NewServeMux()
 	(api.HealthHandler{DB: db, Version: cfg.AppVersion}).Register(mux)
+	telegramHandler := api.TelegramHandler{DB: db, Secret: os.Getenv("TELEGRAM_WEBHOOK_SECRET")}
+	telegramHandler.RegisterPublic(mux)
 
 	keyID := os.Getenv("CONFIG_ENCRYPTION_ACTIVE_KEY_ID")
 	keyringPath := os.Getenv("CONFIG_ENCRYPTION_KEYS_FILE")
@@ -75,6 +77,8 @@ func main() {
 		adminMux := http.NewServeMux()
 		(api.ConfigHandler{Manager: configManager}).Register(adminMux)
 		(api.SourceHandler{Manager: sourceManager}).Register(adminMux)
+		telegramHandler.Configs = configManager
+		telegramHandler.RegisterAdmin(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",
 		}).Wrap(adminMux))

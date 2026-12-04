@@ -66,7 +66,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		outcome, code := classifyJobError(jobErr)
 		if jobErr != nil {
-			w.logger.Error("collector job failed", "job_id", job.ID, "error_code", code, "outcome", outcome)
+			w.logger.Error("worker job failed", "job_id", job.ID, "error_code", code, "outcome", outcome)
 		}
 		completeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		completeErr := w.queue.Complete(completeCtx, job, outcome, code, time.Since(started))
@@ -81,12 +81,23 @@ func (w *Worker) Run(ctx context.Context) error {
 }
 
 func (w *Worker) handle(ctx context.Context, job *Job) error {
-	if job.Type != "collect_source" {
+	switch job.Type {
+	case "collect_source":
+		var payload map[string]string
+		if err := json.Unmarshal(job.Payload, &payload); err != nil || payload["source_id"] == "" {
+			return permanentJobFailure("invalid_job_payload", errors.New("pipeline: invalid collect_source payload"))
+		}
+		return w.processor.ProcessSource(ctx, payload["source_id"])
+	case "benchmark_tcp":
+		var payload struct {
+			ConfigID  string `json:"config_id"`
+			TestRunID string `json:"test_run_id"`
+		}
+		if err := json.Unmarshal(job.Payload, &payload); err != nil || payload.ConfigID == "" || payload.TestRunID == "" {
+			return permanentJobFailure("invalid_job_payload", errors.New("pipeline: invalid benchmark_tcp payload"))
+		}
+		return w.processor.ProcessTCPBenchmark(ctx, payload.TestRunID, payload.ConfigID)
+	default:
 		return permanentJobFailure("unsupported_job_type", fmt.Errorf("pipeline: unsupported job type %q", job.Type))
 	}
-	var payload map[string]string
-	if err := json.Unmarshal(job.Payload, &payload); err != nil || payload["source_id"] == "" {
-		return permanentJobFailure("invalid_job_payload", errors.New("pipeline: invalid collect_source payload"))
-	}
-	return w.processor.ProcessSource(ctx, payload["source_id"])
 }

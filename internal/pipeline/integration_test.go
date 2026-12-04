@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -65,7 +66,7 @@ func integrationDB(t *testing.T) *pgxpool.Pool {
 		_, _ = conn.Exec(unlockCtx, "SELECT pg_advisory_unlock($1)", integrationLockID)
 		_ = conn.Close(unlockCtx)
 	})
-	_, err = db.Exec(ctx, `TRUNCATE collector_audit_events, job_events, job_attempts, jobs, source_config_links, config_versions, configs, source_snapshots, sources CASCADE`)
+	_, err = db.Exec(ctx, `TRUNCATE collector_audit_events, job_events, job_attempts, jobs, test_results, test_runs, source_config_links, config_versions, configs, source_snapshots, sources CASCADE`)
 	if err != nil {
 		db.Close()
 		t.Fatal(err)
@@ -507,5 +508,77 @@ func TestWorkerShutdownDeadlineCancelsAndRetriesJob(t *testing.T) {
 	}
 	if status != "queued" || errorCode != "shutdown_timeout" || attemptOutcome != "retryable_failure" {
 		t.Fatalf("shutdown result = %s/%s/%s; want queued/shutdown_timeout/retryable_failure", status, errorCode, attemptOutcome)
+	}
+}
+
+func TestBenchmarkTCPJobUsesPinnedPublicDestinationPolicy(t *testing.T) {
+	db := integrationDB(t)
+	ctx := context.Background()
+	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("b", 32)))
+	envelope, err := NewEnvelope("benchmark-integration", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var configID string
+	if err := db.QueryRow(ctx, `INSERT INTO configs(protocol,fingerprint,status)
+		VALUES('vless','benchmark-integration-fingerprint','candidate') RETURNING id::text`).Scan(&configID); err != nil {
+		t.Fatal(err)
+	}
+	plain := []byte("vless://private-credential@127.0.0.1:443?security=tls")
+	ciphertext, err := envelope.Seal(plain, []byte(configID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO config_versions(config_id,version_hash,encrypted_payload,encryption_key_id,payload_format_version)
+		VALUES($1::uuid,'benchmark-integration-version',$2,'benchmark-integration',1)`, configID, ciphertext); err != nil {
+		t.Fatal(err)
+	}
+	var runID string
+	if err := db.QueryRow(ctx, `INSERT INTO test_runs(probe_id,profile,engine,started_at,status,region)
+		VALUES(NULL,'quick','tcp-connect-v1',NULL,'queued','external') RETURNING id::text`).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]string{"config_id": configID, "test_run_id": runID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `INSERT INTO jobs(job_type,status,payload,queue_name,priority,max_attempts,dedupe_key)
+		VALUES('benchmark_tcp','queued',$1,'benchmark',5,2,'benchmark-integration')`, payload); err != nil {
+		t.Fatal(err)
+	}
+	queue, err := NewQueue(db, "benchmark-integration-worker", 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := queue.Claim(ctx)
+	if err != nil || job == nil || job.Type != "benchmark_tcp" {
+		t.Fatalf("Claim() = %#v, %v", job, err)
+	}
+	processor := newProcessor(db, nil, envelope, 2<<20)
+	worker, err := NewWorker(queue, processor, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.handle(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Complete(ctx, job, "", "", time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	var runStatus, resultStatus, errorCode string
+	if err := db.QueryRow(ctx, `SELECT tr.status,rs.status,rs.error_code
+		FROM test_runs tr JOIN test_results rs ON rs.run_id=tr.id WHERE tr.id=$1::uuid`, runID).
+		Scan(&runStatus, &resultStatus, &errorCode); err != nil {
+		t.Fatal(err)
+	}
+	if runStatus != "succeeded" || resultStatus != "failed" || errorCode != "destination_rejected" {
+		t.Fatalf("run/result = %s/%s/%s", runStatus, resultStatus, errorCode)
+	}
+	var stored []byte
+	if err := db.QueryRow(ctx, "SELECT encrypted_payload FROM config_versions WHERE config_id=$1::uuid", configID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(stored), "private-credential") {
+		t.Fatal("encrypted config version contains plaintext credential")
 	}
 }

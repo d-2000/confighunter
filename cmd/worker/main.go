@@ -73,7 +73,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	logger.Info("collector worker started", "worker_id", workerID, "queue", "collector")
+	logger.Info("collector worker started", "worker_id", workerID, "queues", "collector,benchmark")
 	if err := worker.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("collector worker stopped: %w", err)
 	}

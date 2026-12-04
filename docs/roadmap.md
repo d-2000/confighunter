@@ -64,9 +64,11 @@
 - [x] Read-only, paginated administrator Job status API; payloads and secrets are never exposed.
 
 ## P4 — Controlled testing
-- [ ] Quick, standard, and deep profiles.
-- [ ] Sandboxed Xray and sing-box runners.
-- [ ] Controlled HTTP connectivity, latency, reliability, and bounded throughput tests.
+- [x] Quick TCP-connect benchmark MVP with DNS/IP safety policy, bounded timeout, encrypted config retrieval, durable queue integration, and metadata-only result storage.
+- [ ] Standard/deep profiles, proxy protocol handshake, repeated reliability, jitter, and throughput measurements.
+- [ ] Sandboxed Xray and sing-box runners; the current TCP-only probe deliberately does not execute either engine.
+- [x] Basic TCP endpoint reachability and latency measurement from the external control-plane worker.
+- [ ] Controlled HTTP connectivity through proxy, reliability, and bounded throughput tests.
 
 ## P5 — Scoring
 - [ ] Independent configuration and source scores.

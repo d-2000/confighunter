@@ -82,6 +82,7 @@ func main() {
 		(api.SourceHandler{Manager: sourceManager}).Register(adminMux)
 		telegramHandler.Configs = configManager
 		telegramHandler.RegisterAdmin(adminMux)
+		(api.BenchmarkHandler{DB: db}).Register(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",
 		}).Wrap(adminMux))

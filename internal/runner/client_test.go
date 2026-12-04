@@ -104,8 +104,8 @@ func TestRunnerClientDoesNotFollowRedirects(t *testing.T) {
 	}))
 	defer target.Close()
 
-	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Redirect(w, nil, target.URL+"/v1/run", http.StatusTemporaryRedirect)
+	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/v1/run", http.StatusTemporaryRedirect)
 	}))
 	defer redirect.Close()
 

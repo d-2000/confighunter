@@ -67,7 +67,11 @@
 - [x] Quick TCP-connect benchmark MVP with DNS/IP safety policy, bounded timeout, encrypted config retrieval, durable queue integration, and metadata-only result storage.
 - [ ] Standard/deep profiles, proxy protocol handshake, repeated reliability, jitter, and throughput measurements.
 - [x] Define a typed, bounded, fail-closed Xray/sing-box execution contract with no host-process fallback.
-- [ ] Implement the egress gateway, isolated runner service, engine config translation, and rootless-network non-bypass tests.
+- [x] Implement the in-memory egress grant registry and TCP CONNECT relay core with pinned target, revocation, and resource ceilings.
+- [ ] Add authenticated worker-to-gateway grant delivery and private-only gateway listener.
+- [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
+- [ ] Implement runner service, process lifecycle supervisor, and generated Xray/sing-box configuration.
+- [ ] Add rootless-network non-bypass tests on a disposable host before enabling engine execution.
 - [x] Basic TCP endpoint reachability and latency measurement from the external control-plane worker.
 - [x] Admin Config Manager controls to enqueue quick TCP tests and inspect metadata-only results.
 - [ ] Controlled HTTP connectivity through proxy, reliability, and bounded throughput tests.

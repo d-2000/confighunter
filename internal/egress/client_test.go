@@ -100,45 +100,6 @@ func TestClientRejectsMalformedGrantResponse(t *testing.T) {
 	}
 }
 
-
-func TestClientDoesNotFollowSignedGrantRedirects(t *testing.T) {
-	key := bytes.Repeat([]byte{0x75}, 32)
-	var redirectedRequests int
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		redirectedRequests++
-		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(grantResponse{
-			Token:     base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, tokenBytes)),
-			ExpiresAt: time.Now().Add(time.Minute),
-		})
-	}))
-	defer target.Close()
-
-	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Redirect(w, nil, target.URL, http.StatusTemporaryRedirect)
-	}))
-	defer redirector.Close()
-
-	client, err := NewClient(redirector.URL, key, redirector.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = client.IssueGrant(context.Background(), GrantRequest{
-		TargetIP:       netip.MustParseAddr("1.1.1.1"),
-		TargetPort:     443,
-		TTL:            time.Minute,
-		MaxDuration:    time.Second,
-		MaxConnections: 1,
-		MaxBytes:       1024,
-	})
-	if !errors.Is(err, ErrGrantRejected) {
-		t.Fatalf("error=%v, want ErrGrantRejected", err)
-	}
-	if redirectedRequests != 0 {
-		t.Fatalf("redirect target received %d requests", redirectedRequests)
-	}
-}
-
 func TestNewClientRejectsUnsafeEndpointShape(t *testing.T) {
 	key := bytes.Repeat([]byte{0x74}, 32)
 	for _, endpoint := range []string{

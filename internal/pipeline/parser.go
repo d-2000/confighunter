@@ -61,10 +61,8 @@ func parseConfigBatch(body []byte, depth int) (ParseReport, error) {
 	if len(body) > maxConfigBody {
 		return ParseReport{}, errors.New("pipeline: source body exceeds limit")
 	}
-	if depth == 0 {
-		if report, recognized, err := parseSingBoxJSON(body); recognized {
-			return report, err
-		}
+	if report, recognized, err := parseSingBoxJSON(body); recognized {
+		return report, err
 	}
 	// Decode a whole-body subscription before scanning lines: encoded feeds can
 	// be much longer than the per-config line limit.

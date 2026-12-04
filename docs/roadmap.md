@@ -94,7 +94,7 @@
 - [x] Region-scoped TCP config scoring from each benchmark run's persisted region label; cross-region filtering is available in the admin API. Probe authenticity and the Iran probe agent remain separate prerequisites.
 - [ ] Calibrate score weights against a representative historical benchmark corpus.
 - [x] Authenticated admin APIs to recalculate scores and inspect ranked config/source results.
-- [x] PostgreSQL integration coverage for regional score isolation, insufficient-data fallback, migration region validation, and retained score history.
+- [x] PostgreSQL integration coverage for regional score isolation, API region filtering, insufficient-data fallback, migration region validation, and retained score history.
 
 ## P6 — Probe and publishing
 - [ ] Outbound-only authenticated Iran probe agent.

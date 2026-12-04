@@ -98,7 +98,7 @@ jobs:
             .services.worker.environment.RUNNER_CONTROL_ENABLED == "false" and
             .services.worker.environment.RUNNER_CONTROL_ENDPOINT == "http://172.32.0.2:8093" and
             .services.worker.environment.EGRESS_CONTROL_ENDPOINT == "http://172.30.0.2:8091" and
-            any(.services.worker.volumes[]; .target == "/run/secrets/egress-hmac.key") and
+            all(.services.worker.volumes[]; .target != "/run/secrets/egress-hmac.key") and
             .services.runner.environment.RUNNER_ADDR == "172.32.0.2:8093" and
             .services.runner.networks.runner_control.ipv4_address == "172.32.0.2" and
             .services.runner.networks.egress_data.ipv4_address == "172.31.0.3" and
@@ -112,9 +112,13 @@ jobs:
             .networks.egress_data.internal == true and
             .networks.runner_control.internal == true
           ' >/dev/null
-          unset EGRESS_HMAC_KEY_HOST_PATH
           docker compose config --quiet
-          export EGRESS_HMAC_KEY_HOST_PATH=/tmp/ci-egress-hmac.key
+          docker compose -f compose.yaml -f compose.runner.yaml config --quiet
+          runner_compose="$(docker compose -f compose.yaml -f compose.runner.yaml config --format json)"
+          printf '%s' "$runner_compose" | jq -e '
+            .services.worker.environment.RUNNER_CONTROL_ENABLED == "true" and
+            any(.services.worker.volumes[]; .target == "/run/secrets/egress-hmac.key")
+          ' >/dev/null
           docker compose up -d postgres
           bash ./ops/bootstrap-app-role.sh
           schema_acl="$(docker compose exec -T postgres psql -U confighunter -d confighunter -Atqc "SELECT pg_get_userbyid(nspowner) || ':' || has_schema_privilege('confighunter_app', oid, 'CREATE') FROM pg_namespace WHERE nspname = 'public'")"

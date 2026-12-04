@@ -41,11 +41,11 @@ func TOTPProvisioningURI(issuer, account, secret string) (string, error) {
 	}
 	label := url.PathEscape(issuer + ":" + account)
 	q := url.Values{
-		"secret": {secret},
-		"issuer": {issuer},
+		"secret":    {secret},
+		"issuer":    {issuer},
 		"algorithm": {"SHA1"},
-		"digits": {"6"},
-		"period": {"30"},
+		"digits":    {"6"},
+		"period":    {"30"},
 	}
 	return "otpauth://totp/" + label + "?" + q.Encode(), nil
 }

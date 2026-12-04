@@ -25,7 +25,7 @@ func TestIsolatedBenchmarkRouteIsProtected(t *testing.T) {
 
 func TestIsolatedBenchmarkHandlerUnavailableWithoutDatabase(t *testing.T) {
 	mux := http.NewServeMux()
-	(IsolatedBenchmarkHandler{Enabled:true}).Register(mux)
+	(IsolatedBenchmarkHandler{Enabled: true}).Register(mux)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/admin/configs/00000000-0000-0000-0000-000000000001/benchmark-isolated", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")

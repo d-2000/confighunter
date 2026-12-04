@@ -24,7 +24,7 @@ func TestCalculateConfigScoresOnlyTCPMetrics(t *testing.T) {
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	got := CalculateConfig(ConfigInput{
 		ConfigID: "cfg", Observations: 5, MedianLatency: 100,
-		AverageJitter: 10, Reliability: 90, LastMeasuredAt: now,
+		AverageJitter: 10, HasLatency: true, HasJitter: true, Reliability: 90, LastMeasuredAt: now,
 	}, now)
 	if got.Status != "scored" || got.Score == nil {
 		t.Fatalf("expected scored result, got %#v", got)
@@ -70,5 +70,21 @@ func TestCalculateSourceCombinesReliabilityAndBreadth(t *testing.T) {
 	}
 	if *got.Score != 74 {
 		t.Fatalf("expected score 74, got %v", *got.Score)
+	}
+}
+
+func TestCalculateConfigDoesNotInventMissingLatencyOrJitter(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	got := CalculateConfig(ConfigInput{
+		ConfigID: "cfg", Observations: 5, Reliability: 80, LastMeasuredAt: now,
+	}, now)
+	if got.Status != "scored" || got.Score == nil || *got.Score != 80 {
+		t.Fatalf("missing metrics must not be treated as zero latency or jitter: %#v", got)
+	}
+	if _, ok := got.Components["latency_score"]; ok {
+		t.Fatalf("latency score should be absent without measurements: %#v", got.Components)
+	}
+	if _, ok := got.Components["jitter_score"]; ok {
+		t.Fatalf("jitter score should be absent without repeated samples: %#v", got.Components)
 	}
 }

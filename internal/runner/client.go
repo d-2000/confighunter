@@ -118,7 +118,9 @@ func (c *Client) ExecuteWithGrant(ctx context.Context, plan Plan, token string) 
 	}
 	defer clear(body)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+"/v1/run", bytes.NewReader(body))
+	requestCtx, cancel := context.WithTimeout(ctx, plan.Limits.Timeout+5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, c.endpoint+"/v1/run", bytes.NewReader(body))
 	if err != nil {
 		return Result{ErrorCode: "runner_unavailable"}, ErrInvalidRunnerClient
 	}

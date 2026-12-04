@@ -27,12 +27,12 @@ var (
 const maxGrantResponseBytes = 4 << 10
 
 type GrantRequest struct {
-	TargetIP        netip.Addr
-	TargetPort      uint16
-	TTL             time.Duration
-	MaxDuration     time.Duration
-	MaxConnections  int
-	MaxBytes        int64
+	TargetIP       netip.Addr
+	TargetPort     uint16
+	TTL            time.Duration
+	MaxDuration    time.Duration
+	MaxConnections int
+	MaxBytes       int64
 }
 
 type GrantToken struct {
@@ -63,11 +63,17 @@ func NewClient(endpoint string, key []byte, httpClient *http.Client) (*Client, e
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 5 * time.Second}
 	}
+	// Signed grant requests must never follow redirects: the signature is not
+	// bound to a host, so forwarding it could disclose the HMAC credentials.
+	safeHTTPClient := *httpClient
+	safeHTTPClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 
 	return &Client{
 		endpoint: strings.TrimRight(endpoint, "/"),
 		key:      append([]byte(nil), key...),
-		http:     httpClient,
+		http:     &safeHTTPClient,
 		now:      time.Now,
 	}, nil
 }
@@ -89,12 +95,12 @@ func (c *Client) IssueGrant(ctx context.Context, g GrantRequest) (GrantToken, er
 	}
 
 	in := grantRequest{
-		TargetIP:       g.TargetIP.Unmap().String(),
-		TargetPort:     g.TargetPort,
-		TTLSeconds:     int(g.TTL / time.Second),
+		TargetIP:           g.TargetIP.Unmap().String(),
+		TargetPort:         g.TargetPort,
+		TTLSeconds:         int(g.TTL / time.Second),
 		MaxDurationSeconds: int(g.MaxDuration / time.Second),
-		MaxConnections: g.MaxConnections,
-		MaxBytes:       g.MaxBytes,
+		MaxConnections:     g.MaxConnections,
+		MaxBytes:           g.MaxBytes,
 	}
 	if in.TTLSeconds == 0 || in.MaxDurationSeconds == 0 {
 		return GrantToken{}, ErrInvalidGrantRequest

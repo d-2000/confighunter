@@ -71,9 +71,10 @@ type SandboxRuntime interface {
 // an uncertain create or any termination/removal failure. It does not choose
 // or implement a container/VM runtime.
 type BrokerExecutor struct {
-	mu       sync.Mutex
-	runtime  SandboxRuntime
-	state    BrokerState
+	runMu   sync.Mutex
+	stateMu sync.RWMutex
+	runtime SandboxRuntime
+	state   BrokerState
 }
 
 func NewBrokerExecutor(runtime SandboxRuntime) (*BrokerExecutor, error) {
@@ -136,7 +137,7 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 			terminateErr := safeTerminate(b.runtime, cleanupCtx, handle)
 			removeErr := safeRemove(b.runtime, cleanupCtx, handle)
 			if terminateErr != nil || removeErr != nil {
-				b.state = BrokerUnhealthy
+				b.setState(BrokerUnhealthy)
 				result = Result{ErrorCode: "sandbox_cleanup_failed"}
 				runErr = errors.Join(ErrSandboxCleanup, terminateErr, removeErr)
 				return

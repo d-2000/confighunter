@@ -26,8 +26,8 @@ var (
 )
 
 const (
-	loginLimit  = 5
-	sessionTTL  = 12 * time.Hour
+	loginLimit = 5
+	sessionTTL = 12 * time.Hour
 )
 
 type Service struct {
@@ -37,16 +37,16 @@ type Service struct {
 }
 
 type BootstrapResult struct {
-	Username       string
+	Username        string
 	ProvisioningURI string
-	BootstrapToken string
+	BootstrapToken  string
 }
 
 type LoginResult struct {
-	Username    string
+	Username     string
 	SessionToken string
-	CSRFToken   string
-	ExpiresAt   time.Time
+	CSRFToken    string
+	ExpiresAt    time.Time
 }
 
 type Session struct {

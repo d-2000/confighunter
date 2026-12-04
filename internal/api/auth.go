@@ -63,9 +63,9 @@ func (h AuthHandler) confirmSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status": "enabled",
+		"status":         "enabled",
 		"recovery_codes": codes,
-		"warning": "Recovery codes are shown once. Store them securely.",
+		"warning":        "Recovery codes are shown once. Store them securely.",
 	})
 }
 
@@ -105,7 +105,7 @@ func (h AuthHandler) login(w http.ResponseWriter, r *http.Request) {
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"username": result.Username,
+		"username":   result.Username,
 		"csrf_token": result.CSRFToken,
 		"expires_at": result.ExpiresAt,
 	})
@@ -119,8 +119,8 @@ func (h AuthHandler) me(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
-		"username": session.Username,
-		"expires_at": session.ExpiresAt,
+		"username":      session.Username,
+		"expires_at":    session.ExpiresAt,
 	})
 }
 

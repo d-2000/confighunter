@@ -59,7 +59,8 @@ func parseSingBoxJSON(body []byte) (ParseReport, bool, error) {
 			report.Configs = append(report.Configs, config)
 			continue
 		}
-		protocol = strings.ToLower(strings.TrimSpace(protocol))
+		engineType := strings.ToLower(strings.TrimSpace(protocol))
+		protocol = engineType
 		switch protocol {
 		case "shadowsocks":
 			protocol = "ss"
@@ -84,7 +85,7 @@ func parseSingBoxJSON(body []byte) (ParseReport, bool, error) {
 			continue
 		}
 
-		fields["type"] = protocol
+		fields["type"] = engineType
 		fields["server"] = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(server), "."))
 		fields["server_port"] = json.Number(strconv.Itoa(port))
 		delete(fields, "tag")

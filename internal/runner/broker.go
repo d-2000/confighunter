@@ -142,7 +142,7 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 			if terminateErr != nil || removeErr != nil {
 				b.setState(BrokerUnhealthy)
 				result = Result{ErrorCode: "sandbox_cleanup_failed"}
-				runErr = errors.Join(ErrSandboxCleanup, terminateErr, removeErr)
+				runErr = ErrSandboxCleanup
 				return
 			}
 		}

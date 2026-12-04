@@ -131,7 +131,7 @@ func (h TelegramHandler) add(w http.ResponseWriter,r *http.Request) {
 	var sourceID string
 	err=tx.QueryRow(r.Context(),`INSERT INTO sources(source_type,canonical_url,status,discovered_by,display_name,description)
 	VALUES('telegram',$1,'pending','admin',NULLIF($2,''),'Allowlisted Telegram channel')
-	ON CONFLICT(canonical_url) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING id::text`,"https://t.me/"+in.Username,in.Title).Scan(&sourceID)
+	ON CONFLICT(canonical_url) DO NOTHING RETURNING id::text`,"https://t.me/"+in.Username,in.Title).Scan(&sourceID)
 	if err!=nil { writeAuthError(w,409,"source conflicts with an existing record"); return }
 	_,err=tx.Exec(r.Context(),"INSERT INTO telegram_channels(source_id,chat_id,username,title) VALUES($1::uuid,$2,$3,$4)",sourceID,in.ChatID,in.Username,in.Title)
 	if err!=nil { writeAuthError(w,409,"channel already registered"); return }

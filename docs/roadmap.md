@@ -88,9 +88,12 @@
 - [ ] Controlled HTTP connectivity through proxy, reliability, and bounded throughput tests.
 
 ## P5 — Scoring
-- [ ] Independent configuration and source scores.
-- [ ] Confidence, freshness, and region-specific observations.
-- [ ] Explicit insufficient-data state.
+- [x] Versioned scoring schema with explainable component metadata and retained history.
+- [x] Independent initial config and source score calculation from available observations.
+- [x] Confidence, freshness decay, and explicit insufficient-data state.
+- [ ] Region-specific probe scoring and cross-region comparison.
+- [ ] Calibrate score weights against a representative historical benchmark corpus.
+- [x] Authenticated admin APIs to recalculate scores and inspect ranked config/source results.
 
 ## P6 — Probe and publishing
 - [ ] Outbound-only authenticated Iran probe agent.

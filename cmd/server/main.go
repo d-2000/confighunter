@@ -84,6 +84,7 @@ func main() {
 		telegramHandler.RegisterAdmin(adminMux)
 		(api.BenchmarkHandler{DB: db}).Register(adminMux)
 		(api.IsolatedBenchmarkHandler{DB: db, Enabled: os.Getenv("ISOLATED_BENCHMARK_ENQUEUE_ENABLED") == "true" && os.Getenv("RUNNER_CONTROL_ENABLED") == "true"}).Register(adminMux)
+		(api.ScoringHandler{DB: db}).Register(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",
 		}).Wrap(adminMux))

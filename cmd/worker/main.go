@@ -17,6 +17,7 @@ import (
 	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/d-2000/confighunter/internal/runner"
 	"github.com/d-2000/confighunter/internal/storage"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -75,7 +76,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := configureIsolatedRunner(worker); err != nil {
+	if err := configureIsolatedRunner(worker, db, envelope); err != nil {
 		return err
 	}
 	logger.Info("collector worker started", "worker_id", workerID, "queues", "collector,benchmark")
@@ -86,7 +87,7 @@ func run() error {
 	return nil
 }
 
-func configureIsolatedRunner(worker *pipeline.Worker) error {
+func configureIsolatedRunner(worker *pipeline.Worker, db *pgxpool.Pool, envelope *pipeline.Envelope) error {
 	enabled := os.Getenv("RUNNER_CONTROL_ENABLED")
 	if enabled == "" || enabled == "false" {
 		return nil
@@ -126,6 +127,13 @@ func configureIsolatedRunner(worker *pipeline.Worker) error {
 	}
 	if err := worker.ConfigureIsolatedRunner(coordinator); err != nil {
 		return fmt.Errorf("configure isolated runner: %w", err)
+	}
+	store, err := pipeline.NewIsolatedBenchmarkStore(db, envelope)
+	if err != nil {
+		return fmt.Errorf("initialize isolated benchmark store: %w", err)
+	}
+	if err := worker.ConfigureIsolatedBenchmark(store, store); err != nil {
+		return fmt.Errorf("configure isolated benchmark persistence: %w", err)
 	}
 	return nil
 }

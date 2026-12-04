@@ -156,7 +156,7 @@ func (c *Client) IssueGrant(ctx context.Context, g GrantRequest) (GrantToken, er
 	return GrantToken{Token: out.Token, ExpiresAt: out.ExpiresAt}, nil
 }
 
- 
+
 // RevokeGrant invalidates a previously issued bearer token. The token is sent
 // only in the authenticated request body and must never be logged or persisted.
 func (c *Client) RevokeGrant(ctx context.Context, token string) error {

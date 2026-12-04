@@ -207,7 +207,6 @@ func TestGatewayCloseTerminatesActiveConnectTunnel(t *testing.T) {
 	}
 }
 
-
 func TestRegistryRevokeClosesActiveConnectTunnel(t *testing.T) {
 	registry := NewRegistry()
 	token, err := registry.Issue(validGrant())
@@ -223,18 +222,18 @@ func TestRegistryRevokeClosesActiveConnectTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	_, _ = conn.Write([]byte("CONNECT 8.8.8.8:443 HTTP/1.1\\r\\nHost: 8.8.8.8:443\\r\\nAuthorization: Bearer " + token + "\\r\\n\\r\\n"))
+	_, _ = conn.Write([]byte("CONNECT 8.8.8.8:443 HTTP/1.1\r\nHost: 8.8.8.8:443\r\nAuthorization: Bearer " + token + "\r\n\r\n"))
 	reader := bufio.NewReader(conn)
-	line, err := reader.ReadString('\\n')
+	line, err := reader.ReadString('\n')
 	if err != nil || !strings.Contains(line, "200 Connection Established") {
 		t.Fatalf("CONNECT response = %q, err=%v", line, err)
 	}
 	for {
-		line, err = reader.ReadString('\\n')
+		line, err = reader.ReadString('\n')
 		if err != nil {
 			t.Fatal(err)
 		}
-		if line == "\\r\\n" {
+		if line == "\r\n" {
 			break
 		}
 	}

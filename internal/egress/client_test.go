@@ -115,7 +115,6 @@ func TestNewClientRejectsUnsafeEndpointShape(t *testing.T) {
 	}
 }
 
-
 func TestClientRevokesIssuedGrant(t *testing.T) {
 	key := bytes.Repeat([]byte{0x75}, 32)
 	registry := NewRegistry()

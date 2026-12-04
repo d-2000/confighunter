@@ -49,8 +49,9 @@ func run() error {
 		return errors.New("PROBE_API_BASE_URL and PROBE_TOKEN_FILE are required")
 	}
 	u, err := url.Parse(base)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()) != nil && net.ParseIP(u.Hostname()).IsLoopback()))) {
-		return errors.New("probe API must use HTTPS except loopback development")
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" ||
+		(u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()) != nil && net.ParseIP(u.Hostname()).IsLoopback()))) {
+		return errors.New("probe API must use a clean HTTPS base URL except loopback development")
 	}
 	info, err := os.Lstat(tokenPath)
 	if err != nil {
@@ -72,7 +73,10 @@ func run() error {
 	timeout := durationEnv("PROBE_HTTP_TIMEOUT", 10*time.Second, time.Second, time.Minute)
 	connect := durationEnv("PROBE_CONNECT_TIMEOUT", 4*time.Second, time.Second, 5*time.Second)
 	tr := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second}
-	a := &agent{base: base, token: token, poll: poll, connect: connect, client: &http.Client{Transport: tr, Timeout: timeout}}
+	a := &agent{base: base, token: token, poll: poll, connect: connect, client: &http.Client{
+		Transport: tr, Timeout: timeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
+	}}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ticker := time.NewTicker(a.poll)
@@ -148,8 +152,8 @@ func (a *agent) claimAndRun(ctx context.Context) error {
 		return nil
 	}
 	j := response.Job
-	if j.ID == "" || j.Lease == "" || j.Port < 1 || j.Port > 65535 || j.Host == "" {
-		return errors.New("claim omitted bounded TCP endpoint")
+	if j.ID == "" || j.Lease == "" || j.Port < 1 || j.Port > 65535 || j.Host == "" || j.LeaseSeconds < 1 || j.LeaseSeconds > 120 {
+		return errors.New("claim omitted a bounded TCP endpoint or lease")
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, a.connect)
 	defer cancel()

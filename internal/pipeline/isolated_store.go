@@ -181,9 +181,9 @@ func validSingBoxOutbound(protocol string, fields map[string]any, kind string) b
 	}
 	switch protocol {
 	case "vless", "vmess":
-		return nonEmptyString(fields["uuid"])
+		return nonEmptyString(fields["uuid"]) && fields["password"] == nil && fields["method"] == nil
 	case "ss":
-		return nonEmptyString(fields["method"]) && nonEmptyString(fields["password"])
+		return nonEmptyString(fields["method"]) && nonEmptyString(fields["password"]) && fields["uuid"] == nil
 	default:
 		return false
 	}
@@ -212,6 +212,9 @@ func validXrayOutbound(protocol string, fields map[string]any) bool {
 		}
 	}
 	if protocol == "vless" || protocol == "vmess" {
+		if len(settings) != 1 {
+			return false
+		}
 		items, ok := settings["vnext"].([]any)
 		if !ok || len(items) != 1 {
 			return false
@@ -239,6 +242,9 @@ func validXrayOutbound(protocol string, fields map[string]any) bool {
 			}
 		}
 		return nonEmptyString(user["id"])
+	}
+	if len(settings) != 1 {
+		return false
 	}
 	items, ok := settings["servers"].([]any)
 	if !ok || len(items) != 1 {

@@ -114,3 +114,38 @@ func TestNewClientRejectsUnsafeEndpointShape(t *testing.T) {
 		}
 	}
 }
+
+
+func TestClientRevokesIssuedGrant(t *testing.T) {
+	key := bytes.Repeat([]byte{0x75}, 32)
+	registry := NewRegistry()
+	gateway := &Gateway{Registry: registry}
+	auth, err := NewAuthenticator(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := NewControlHandler(registry, gateway, auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	client, err := NewClient(server.URL, key, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := client.IssueGrant(context.Background(), GrantRequest{
+		TargetIP: netip.MustParseAddr("8.8.8.8"), TargetPort: 443,
+		TTL: time.Minute, MaxDuration: 30 * time.Second,
+		MaxConnections: 1, MaxBytes: 1024,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.RevokeGrant(context.Background(), grant.Token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.acquire(grant.Token, netip.MustParseAddr("8.8.8.8"), 443); !errors.Is(err, ErrInvalidGrant) {
+		t.Fatalf("acquire after API revocation = %v, want ErrInvalidGrant", err)
+	}
+}

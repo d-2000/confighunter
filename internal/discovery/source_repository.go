@@ -15,8 +15,8 @@ type Source struct {
 	Type        SourceType
 	URL         string
 	Name        string
-	Description string
-	Status      string
+	Description  string
+	Status       string
 	DiscoveredBy string
 }
 

@@ -145,6 +145,9 @@ func TestBrokerLatchesUnhealthyOnCleanupFailureAndBlocksNextRun(t *testing.T) {
 	if !errors.Is(err, ErrSandboxCleanup) || result.ErrorCode != "sandbox_cleanup_failed" {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
+	if err.Error() == "runtime remove failed" {
+		t.Fatal("raw runtime cleanup error escaped broker")
+	}
 	if broker.State() != BrokerUnhealthy {
 		t.Fatalf("state=%s, want unhealthy", broker.State())
 	}

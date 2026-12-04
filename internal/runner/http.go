@@ -62,17 +62,12 @@ func handleRunnerRequest(w http.ResponseWriter, r *http.Request, executor GrantE
 		writeRunnerJSON(w, http.StatusUnauthorized, runnerResponse{ErrorCode: "grant_invalid"})
 		return
 	}
-	defer func() {
-		// The token is immutable string data, but do not retain it beyond this
-		// request or attach it to any response or diagnostic.
-		token = ""
-	}()
-
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRunnerRequestBytes))
 	if err != nil || len(raw) == 0 || len(raw) > maxRunnerRequestBytes {
 		writeRunnerJSON(w, http.StatusRequestEntityTooLarge, runnerResponse{ErrorCode: "runner_request_invalid"})
 		return
 	}
+	defer clear(raw)
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var input runnerRequest
@@ -80,6 +75,7 @@ func handleRunnerRequest(w http.ResponseWriter, r *http.Request, executor GrantE
 		writeRunnerJSON(w, http.StatusBadRequest, runnerResponse{ErrorCode: "runner_request_invalid"})
 		return
 	}
+	defer clear(input.ConfigJSON)
 	targetIP, err := netip.ParseAddr(input.TargetIP)
 	if err != nil || input.Limits.TimeoutMS <= 0 || input.Limits.TimeoutMS > maxTimeout.Milliseconds() {
 		writeRunnerJSON(w, http.StatusBadRequest, runnerResponse{ErrorCode: "execution_plan_invalid"})
@@ -95,6 +91,7 @@ func handleRunnerRequest(w http.ResponseWriter, r *http.Request, executor GrantE
 		writeRunnerJSON(w, http.StatusBadRequest, runnerResponse{ErrorCode: "execution_plan_invalid"})
 		return
 	}
+	defer clear(plan.ConfigJSON)
 
 	ctx, cancel := context.WithTimeout(r.Context(), plan.Limits.Timeout)
 	defer cancel()

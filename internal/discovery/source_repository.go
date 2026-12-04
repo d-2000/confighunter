@@ -11,13 +11,14 @@ import (
 )
 
 type Source struct {
-	ID           string
-	Type         SourceType
-	URL          string
-	Name         string
-	Description  string
-	Status       string
-	DiscoveredBy string
+	ID                     string     `json:"id"`
+	Type                   SourceType `json:"type"`
+	URL                    string     `json:"url"`
+	Name                   string     `json:"name"`
+	Description            string     `json:"description"`
+	Status                 string     `json:"status"`
+	DiscoveredBy           string     `json:"discovered_by"`
+	PollingIntervalSeconds int        `json:"polling_interval_seconds"`
 }
 
 type SourceRepository struct {
@@ -67,10 +68,10 @@ func (r *SourceRepository) getByURL(ctx context.Context, rawURL string) (Source,
 	var source Source
 	err := r.db.QueryRow(ctx, `
 		SELECT id::text, source_type, canonical_url, COALESCE(display_name, ''),
-			COALESCE(description, ''), status, discovered_by
+			COALESCE(description, ''), status, discovered_by, polling_interval_seconds
 		FROM sources WHERE canonical_url=$1`, rawURL).Scan(
 		&source.ID, &source.Type, &source.URL, &source.Name, &source.Description,
-		&source.Status, &source.DiscoveredBy)
+		&source.Status, &source.DiscoveredBy, &source.PollingIntervalSeconds)
 	if err != nil {
 		return Source{}, fmt.Errorf("discovery: load registered source: %w", err)
 	}
@@ -100,7 +101,7 @@ func (r *SourceRepository) List(ctx context.Context, sourceType, status string, 
 	}
 	rows, err := r.db.Query(ctx, `
 		SELECT id::text, source_type, canonical_url, COALESCE(display_name, ''),
-			COALESCE(description, ''), status, discovered_by
+			COALESCE(description, ''), status, discovered_by, polling_interval_seconds
 		FROM sources
 		WHERE ($1 = '' OR source_type = $1) AND ($2 = '' OR status = $2)
 		ORDER BY created_at DESC, id DESC
@@ -113,7 +114,7 @@ func (r *SourceRepository) List(ctx context.Context, sourceType, status string, 
 	for rows.Next() {
 		var source Source
 		if err := rows.Scan(&source.ID, &source.Type, &source.URL, &source.Name,
-			&source.Description, &source.Status, &source.DiscoveredBy); err != nil {
+			&source.Description, &source.Status, &source.DiscoveredBy, &source.PollingIntervalSeconds); err != nil {
 			return nil, fmt.Errorf("discovery: scan source: %w", err)
 		}
 		result = append(result, source)

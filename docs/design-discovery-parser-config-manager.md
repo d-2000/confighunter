@@ -24,7 +24,7 @@ GitHub documents an unauthenticated primary REST limit of 60 requests/hour and a
 
 Use existing sources and source_snapshots. Lifecycle: pending -> active -> paused/disabled/blocked/retired. A candidate is normalized and deduplicated before insertion as pending. Collection is separate. A source becomes active only after successful recorded collection.
 
-No bulk registration path automatically enqueues collection jobs. Source write endpoints remain absent until their dedicated audited APIs are implemented.
+Source Manager routes are now mounted beneath the same administrator-session middleware as Config Manager. They provide paginated list/detail, single registration, metadata update, lifecycle status changes, batch preview/registration, and explicit refresh requests. Source create/update/status/batch/refresh writes and their audit records are committed transactionally. Batch registration never enqueues collection automatically; a separate refresh action queues a deduplicated job. Refresh is restricted to GitHub and Web sources while pending/active. Telegram and manual source records are not sent to the HTTPS collector; Telegram ingestion remains a separate future adapter.
 
 ## Parser
 

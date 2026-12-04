@@ -121,7 +121,10 @@ func (a *Authenticator) verify(req *http.Request, body []byte, now time.Time) er
 	if len(a.nonces) >= a.capacity {
 		return ErrNonceCapacity
 	}
-	a.nonces[nonce] = now.Add(a.window)
+	// Keep the nonce until the signed timestamp can no longer pass the
+	// verification window. A future-dated request can remain valid for
+	// almost twice the clock-skew window after it is first received.
+	a.nonces[nonce] = signedAt.Add(a.window)
 	return nil
 }
 
@@ -144,7 +147,9 @@ func NewHTTPHandler(registry *Registry, gateway *Gateway, authenticator *Authent
 		return nil, errors.New("egress: registry, matching gateway, and authenticator are required")
 	}
 	mux := http.NewServeMux()
-	mux.Handle("CONNECT /v1/connect", gateway)
+	// CONNECT requests use authority-form targets and have an empty URL path.
+	// A method-only pattern is required to match the standard CONNECT form.
+	mux.Handle("CONNECT", gateway)
 	mux.HandleFunc("POST /v1/grants", func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGrantRequestBytes))
 		if err != nil {

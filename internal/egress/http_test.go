@@ -126,12 +126,33 @@ func TestGatewayConnectRouteIsRegistered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodConnect, "http://gateway/v1/connect", nil)
+	req := httptest.NewRequest(http.MethodConnect, "http://gateway", nil)
 	req.Host = "8.8.8.8:443"
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, req)
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("CONNECT without grant status = %d, want 401", recorder.Code)
+	}
+}
+
+func TestAuthenticatorRetainsNonceUntilSignedTimestampExpires(t *testing.T) {
+	key := bytes.Repeat([]byte{0x31}, 32)
+	auth, err := NewAuthenticator(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	req := httptest.NewRequest(http.MethodPost, "/v1/grants", nil)
+	if err := SignRequest(req, nil, key, now.Add(20*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.verify(req, nil, now); err != nil {
+		t.Fatalf("initial verification: %v", err)
+	}
+	// The signature is still within the accepted timestamp window here.
+	// Its nonce must remain reserved even though 30 seconds elapsed since receipt.
+	if err := auth.verify(req, nil, now.Add(31*time.Second)); !errors.Is(err, ErrReplay) {
+		t.Fatalf("verification after receipt window = %v, want replay rejection", err)
 	}
 }
 

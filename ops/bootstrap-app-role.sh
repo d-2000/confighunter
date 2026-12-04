@@ -19,6 +19,7 @@ SELECT format(
 ) \gexec
 
 REVOKE confighunter FROM confighunter_app;
+ALTER SCHEMA public OWNER TO confighunter;
 GRANT CONNECT ON DATABASE confighunter TO confighunter_app;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM confighunter_app;

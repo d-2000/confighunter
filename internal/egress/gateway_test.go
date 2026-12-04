@@ -164,3 +164,45 @@ func TestParseTargetRequiresIPLiteralAndPort(t *testing.T) {
 		t.Fatalf("IPv6 parse = %v %d %v", ip, port, err)
 	}
 }
+
+func TestGatewayCloseTerminatesActiveConnectTunnel(t *testing.T) {
+	registry := NewRegistry()
+	token, err := registry.Issue(validGrant())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := &Gateway{Registry: registry, Dialer: pipeDialer{}}
+	server := httptest.NewServer(gateway)
+	defer server.Close()
+
+	address := strings.TrimPrefix(server.URL, "http://")
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_, _ = conn.Write([]byte("CONNECT 8.8.8.8:443 HTTP/1.1\r\nHost: 8.8.8.8:443\r\nAuthorization: Bearer " + token + "\r\n\r\n"))
+	reader := bufio.NewReader(conn)
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(line, "200 Connection Established") {
+		t.Fatalf("CONNECT response = %q", line)
+	}
+	for {
+		line, err = reader.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		if line == "\r\n" {
+			break
+		}
+	}
+
+	gateway.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := reader.ReadByte(); err == nil {
+		t.Fatal("expected gateway shutdown to close the CONNECT tunnel")
+	}
+}

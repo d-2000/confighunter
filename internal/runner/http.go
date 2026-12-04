@@ -58,7 +58,7 @@ func handleRunnerRequest(w http.ResponseWriter, r *http.Request, executor GrantE
 		return
 	}
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || !validGrantToken(token) {
+	if !ok || !isValidGrantToken(token) {
 		writeRunnerJSON(w, http.StatusUnauthorized, runnerResponse{ErrorCode: "grant_invalid"})
 		return
 	}
@@ -119,7 +119,7 @@ func handleRunnerRequest(w http.ResponseWriter, r *http.Request, executor GrantE
 	})
 }
 
-func validGrantToken(token string) bool {
+func isValidGrantToken(token string) bool {
 	decoded, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil || len(decoded) != 32 {
 		clear(decoded)

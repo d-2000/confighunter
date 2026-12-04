@@ -71,16 +71,15 @@
 - [x] Add HMAC-authenticated grant issuance, replay protection, explicit private-listener bind validation, separate grant-control / CONNECT data-plane handlers, and a bounded typed HMAC client.
 - [x] Add the gateway runtime with split private listeners and separate internal Compose control/data networks.
 - [x] Wire the isolated benchmark worker dispatch through the in-memory GrantCoordinator and private runner control client; grant tokens remain transient.
-- [ ] Implement the SOCKS5-to-CONNECT adapter inside the runner and prove direct-egress denial.
-- [x] Add a fail-closed runner control HTTP handler and private `cmd/runner` entrypoint; execution remains disabled without a sandbox executor.
-- [x] Add the fail-closed runner service to Compose on dedicated internal runner-control and egress-data networks; keep it detached from the default/database/control networks.
-- [x] Attach the worker to runner-control and add opt-in in-memory GrantCoordinator + runner client wiring; HMAC key mount is gated by explicit Compose override; existing TCP jobs remain unchanged.
-- [x] Add a distinct fail-closed `benchmark_isolated` worker dispatch contract with strict ID-only payload validation.
-- [x] Add a database-backed isolated plan builder for a restricted single-outbound JSON subset, public DNS validation/pinning, mandatory egress-adapter detour, and metadata-only idempotent result persistence.
+- [x] Add the fail-closed isolated benchmark worker dispatch contract and restricted database-backed plan/result persistence.
 - [x] Add a separate authenticated isolated benchmark API producer, audit event, admin-console control, and explicit database profile migration; enqueueing remains disabled by default.
-- [x] Wire the separately gated isolated benchmark producer to the durable queue; keep its feature flag disabled until sandbox execution and network enforcement are proven.
-- [ ] Implement the runner process lifecycle supervisor and complete protocol translation (the current safe translator accepts only a restricted plain-TCP JSON subset; URI, TLS, transport, plugins, and advanced options fail closed).
-- [ ] Add rootless-network non-bypass tests on a disposable host before enabling engine execution.
+- [x] Add the fail-closed runner control HTTP handler and private `cmd/runner` entrypoint; execution remains disabled.
+- [x] Document the target broker/sandbox trust boundary and record the current shared runner-control network as an isolation blocker.
+- [ ] Select and threat-model a rootless runtime mechanism that creates per-run sandboxes without exposing the Docker socket to application or engine containers.
+- [ ] Implement a disposable sandbox with only the egress-gateway data path; prove denial of control-plane, host, Docker API, metadata, alternate DNS, and private/link-local access on the exact Rootless Docker runtime.
+- [ ] Implement the SOCKS5-to-CONNECT adapter and trusted runner supervisor with bounded config/result handoff and full per-run cleanup.
+- [ ] Complete protocol translation for URI, TLS, transport, and advanced options; unsupported settings must continue to fail closed.
+- [ ] Add end-to-end adversarial tests before enabling any engine benchmark job.
 - [x] Basic TCP endpoint reachability and latency measurement from the external control-plane worker.
 - [x] Admin Config Manager controls to enqueue quick TCP tests and inspect metadata-only results.
 - [ ] Controlled HTTP connectivity through proxy, reliability, and bounded throughput tests.

@@ -81,7 +81,7 @@ func newFakeBroker(t *testing.T, runtime SandboxRuntime) *BrokerExecutor {
 
 func TestBrokerExecutesAndAlwaysCleansSandbox(t *testing.T) {
 	runtime := &fakeSandboxRuntime{
-		handle: SandboxHandle{ID: "sandbox-123"},
+		handle:  SandboxHandle{ID: "sandbox-123"},
 		outcome: SandboxOutcome{Result: Result{Duration: 20 * time.Millisecond}},
 	}
 	broker := newFakeBroker(t, runtime)
@@ -119,7 +119,7 @@ func TestBrokerRejectsInvalidRequestBeforeRuntime(t *testing.T) {
 
 func TestBrokerCleansSandboxAfterWaitFailure(t *testing.T) {
 	runtime := &fakeSandboxRuntime{
-		handle: SandboxHandle{ID: "sandbox-123"},
+		handle:  SandboxHandle{ID: "sandbox-123"},
 		waitErr: errors.New("sensitive engine output"),
 	}
 	broker := newFakeBroker(t, runtime)
@@ -137,7 +137,7 @@ func TestBrokerCleansSandboxAfterWaitFailure(t *testing.T) {
 
 func TestBrokerLatchesUnhealthyOnCleanupFailureAndBlocksNextRun(t *testing.T) {
 	runtime := &fakeSandboxRuntime{
-		handle: SandboxHandle{ID: "sandbox-123"},
+		handle:  SandboxHandle{ID: "sandbox-123"},
 		removeErr: errors.New("runtime remove failed"),
 	}
 	broker := newFakeBroker(t, runtime)
@@ -172,7 +172,7 @@ func TestBrokerLatchesUnhealthyWhenCreateFailsWithoutHandle(t *testing.T) {
 
 func TestBrokerCleansAfterCancellation(t *testing.T) {
 	runtime := &fakeSandboxRuntime{
-		handle: SandboxHandle{ID: "sandbox-123"},
+		handle:  SandboxHandle{ID: "sandbox-123"},
 		waitStarted: make(chan struct{}),
 	}
 	broker := newFakeBroker(t, runtime)
@@ -195,7 +195,7 @@ func TestBrokerCleansAfterCancellation(t *testing.T) {
 
 func TestBrokerSerializesRuns(t *testing.T) {
 	runtime := &fakeSandboxRuntime{
-		handle: SandboxHandle{ID: "sandbox-123"},
+		handle:  SandboxHandle{ID: "sandbox-123"},
 		waitStarted: make(chan struct{}),
 		releaseWait: make(chan struct{}),
 	}
@@ -251,7 +251,7 @@ func (p *panicTerminateRuntime) Terminate(context.Context, SandboxHandle) error 
 
 func TestBrokerCleansPartialCreateWhenHandleIsReturned(t *testing.T) {
 	runtime := &fakeSandboxRuntime{
-		handle: SandboxHandle{ID: "partial-sandbox"},
+		handle:    SandboxHandle{ID: "partial-sandbox"},
 		createErr: errors.New("create returned after partial allocation"),
 	}
 	broker := newFakeBroker(t, runtime)

@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
-	"strconv"
 	"strings"
 
 	"github.com/d-2000/confighunter/internal/netpolicy"
@@ -100,7 +100,7 @@ func buildIsolatedEngineConfig(protocol string, raw []byte) (runner.Engine, []by
 	if err := decoder.Decode(&outbound); err != nil || outbound == nil {
 		return "", nil, "", 0, errors.New("pipeline: isolated benchmark requires a supported JSON outbound")
 	}
-	if decoder.Decode(new(any)) == nil {
+	if err := decoder.Decode(new(any)); err != io.EOF {
 		return "", nil, "", 0, errors.New("pipeline: trailing isolated config data")
 	}
 	if kind, ok := outbound["type"].(string); ok {
@@ -167,7 +167,7 @@ func buildIsolatedEngineConfig(protocol string, raw []byte) (runner.Engine, []by
 func validSingBoxOutbound(protocol string, fields map[string]any, kind string) bool {
 	allowed := map[string]bool{
 		"type":true,"server":true,"server_port":true,"uuid":true,"password":true,"method":true,
-		"flow":true,"tls":true,"transport":true,"tag":true,"detour":true,
+		"flow":true,"tag":true,
 	}
 	for key := range fields { if !allowed[key] { return false } }
 	if strings.ToLower(kind) != protocol && !(protocol == "ss" && kind == "shadowsocks") &&
@@ -183,7 +183,7 @@ func validSingBoxOutbound(protocol string, fields map[string]any, kind string) b
 
 func validXrayOutbound(protocol string, fields map[string]any) bool {
 	for key := range fields {
-		if key != "protocol" && key != "settings" && key != "streamSettings" && key != "mux" && key != "tag" { return false }
+		if key != "protocol" && key != "settings" && key != "mux" && key != "tag" { return false }
 	}
 	name, _ := fields["protocol"].(string)
 	if name == "shadowsocks" { name = "ss" }
@@ -281,4 +281,3 @@ func validIsolatedErrorCode(code string) bool {
 	return true
 }
 
-var _ = strconv.IntSize

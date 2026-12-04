@@ -17,8 +17,8 @@ import (
 const manualSourceURL = "https://manual.invalid/confighunter-imports"
 
 var (
-	ErrInvalidBatch    = errors.New("configmanager: invalid config batch")
-	ErrInvalidFilter   = errors.New("configmanager: invalid config filter")
+	ErrInvalidBatch = errors.New("configmanager: invalid config batch")
+	ErrInvalidFilter = errors.New("configmanager: invalid config filter")
 	ErrInvalidMetadata = errors.New("configmanager: invalid metadata update")
 )
 
@@ -245,6 +245,7 @@ func NormalizeTags(tags []string) ([]string, error) {
 	return out, nil
 }
 
+
 type ConfigFilter struct {
 	Protocol   string
 	Status     string
@@ -272,9 +273,9 @@ type Config struct {
 
 type ConfigPage struct {
 	Items  []Config `json:"items"`
-	Total  int      `json:"total"`
-	Limit  int      `json:"limit"`
-	Offset int      `json:"offset"`
+	Total  int       `json:"total"`
+	Limit  int       `json:"limit"`
+	Offset int       `json:"offset"`
 }
 
 type MetadataPatch struct {
@@ -380,7 +381,7 @@ func (m *Manager) Get(ctx context.Context, id string) (Config, error) {
 
 func (m *Manager) UpdateMetadata(ctx context.Context, id, actor string, patch MetadataPatch) (Config, error) {
 	if m == nil || m.db == nil || !validUUID(id) {
-		return Config{}, errors.New("configmanager: invalid config identity")
+		return Config{}, ErrInvalidMetadata
 	}
 	actor = strings.TrimSpace(actor)
 	if actor == "" || len(actor) > 128 {
@@ -427,7 +428,7 @@ func (m *Manager) UpdateMetadata(ctx context.Context, id, actor string, patch Me
 	if patch.Tags != nil {
 		tags, err := NormalizeTags(*patch.Tags)
 		if err != nil {
-			return Config{}, err
+			return Config{}, ErrInvalidMetadata
 		}
 		item.Tags = tags
 		changed = append(changed, "tags")

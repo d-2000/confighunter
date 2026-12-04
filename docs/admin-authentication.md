@@ -37,7 +37,17 @@ The bootstrap command does not start automatically and is not part of the server
 
 There is no password-only fallback. Invalid credentials produce a generic response. The session token is never returned in JSON.
 
-## Protected Config Manager API\n\n- `GET /admin/configs`: paginated metadata list; optional `protocol`, `status`, `visibility`, `tag`, `limit`, and `offset` filters.\n- `GET /admin/configs/{id}`: metadata and aggregate version/source counts only.\n- `PATCH /admin/configs/{id}`: edit display name, notes, tags, visibility (`private` or `curated`), and manager-controlled status (`candidate`, `disabled`, `rejected`).\n- `POST /admin/configs/import/preview`: parse a bounded JSON text batch and return accepted/duplicate/rejected/existing counts without writes.\n- `POST /admin/configs/import`: re-parse and atomically persist the batch, then write an audit event in the same transaction.\n\nNo endpoint returns encrypted payloads or plaintext connection links. Admins cannot manually mark a config `verified` or `public`; those transitions are reserved for benchmark and publishing workflows. Source Manager APIs are not yet exposed.\n\n## Runtime keyring
+## Protected Config Manager API
+
+- `GET /admin/configs`: paginated metadata list; optional `protocol`, `status`, `visibility`, `tag`, `limit`, and `offset` filters.
+- `GET /admin/configs/{id}`: metadata and aggregate version/source counts only.
+- `PATCH /admin/configs/{id}`: edit display name, notes, tags, visibility (`private` or `curated`), and manager-controlled status (`candidate`, `disabled`, `rejected`).
+- `POST /admin/configs/import/preview`: parse a bounded JSON text batch and return accepted/duplicate/rejected/existing counts without writes.
+- `POST /admin/configs/import`: re-parse and atomically persist the batch, then write an audit event in the same transaction.
+
+No endpoint returns encrypted payloads or plaintext connection links. Admins cannot manually mark a config `verified` or `public`; those transitions are reserved for benchmark and publishing workflows. Source Manager APIs are not yet exposed.
+
+## Runtime keyring
 
 The production server loads the same read-only keyring used by the worker through:
 - `CONFIG_ENCRYPTION_ACTIVE_KEY_ID`

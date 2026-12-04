@@ -151,6 +151,7 @@ func parseXrayOutbound(fields map[string]any) (ParsedConfig, bool) {
 				if strings.TrimSpace(id) == "" {
 					return ParsedConfig{}, false
 				}
+				delete(user, "email")
 			}
 		}
 	case "trojan", "shadowsocks":
@@ -167,6 +168,7 @@ func parseXrayOutbound(fields map[string]any) (ParsedConfig, bool) {
 			if strings.TrimSpace(password) == "" {
 				return ParsedConfig{}, false
 			}
+			delete(server, "email")
 			if protocol == "shadowsocks" {
 				method, _ := server["method"].(string)
 				if strings.TrimSpace(method) == "" {

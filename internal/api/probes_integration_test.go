@@ -119,6 +119,59 @@ func TestProbeAuthenticatedClaimAndResultLifecycle(t *testing.T) {
 		t.Fatalf("lifecycle state job=%s run=%s region=%s results=%d last_seen=%v", jobStatus, runStatus, region, resultCount, lastSeen)
 	}
 
+	// A failed TCP measurement must fail the job and attempt, not mark them succeeded.
+	var failedRunID, failedJobID string
+	if err := db.QueryRow(ctx, `INSERT INTO test_runs(config_id,probe_id,profile,engine,started_at,status,region)
+		VALUES($1::uuid,$2::uuid,'quick','tcp-connect-v1',NULL,'queued','iran-vps') RETURNING id::text`,
+		configID, probeID).Scan(&failedRunID); err != nil {
+		t.Fatal(err)
+	}
+	failedPayload, err := json.Marshal(probeTaskPayload{ConfigID: configID, TestRunID: failedRunID, Host: "1.1.1.1", Port: 443})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO jobs(job_type,status,payload,queue_name,priority,max_attempts,probe_id)
+		VALUES('probe_tcp','queued',$1,'probe',0,2,$2::uuid) RETURNING id::text`, failedPayload, probeID).Scan(&failedJobID); err != nil {
+		t.Fatal(err)
+	}
+	failedClaim := request(http.MethodGet, "/probe/v1/jobs/claim", nil, "")
+	if failedClaim.Code != http.StatusOK {
+		t.Fatalf("failed-task claim status = %d, body=%s", failedClaim.Code, failedClaim.Body.String())
+	}
+	var failedClaimed struct {
+		Job *struct {
+			ID         string `json:"id"`
+			LeaseToken string `json:"lease_token"`
+		} `json:"job"`
+	}
+	if err := json.Unmarshal(failedClaim.Body.Bytes(), &failedClaimed); err != nil {
+		t.Fatal(err)
+	}
+	if failedClaimed.Job == nil || failedClaimed.Job.ID != failedJobID {
+		t.Fatalf("claimed failed-test job = %#v", failedClaimed.Job)
+	}
+	failedBody := []byte(`{"status":"failed","error_code":"tcp_connect_failed"}`)
+	failedResult := request(http.MethodPost, "/probe/v1/jobs/"+failedJobID+"/result", failedBody, failedClaimed.Job.LeaseToken)
+	if failedResult.Code != http.StatusNoContent {
+		t.Fatalf("failed result status = %d, body=%s", failedResult.Code, failedResult.Body.String())
+	}
+	var failedJobStatus, failedRunStatus, failedAttemptOutcome, failedEvent string
+	if err := db.QueryRow(ctx, "SELECT status FROM jobs WHERE id=$1::uuid", failedJobID).Scan(&failedJobStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "SELECT status FROM test_runs WHERE id=$1::uuid", failedRunID).Scan(&failedRunStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "SELECT outcome FROM job_attempts WHERE job_id=$1::uuid AND attempt_number=1", failedJobID).Scan(&failedAttemptOutcome); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "SELECT event_type FROM job_events WHERE job_id=$1::uuid ORDER BY created_at DESC LIMIT 1", failedJobID).Scan(&failedEvent); err != nil {
+		t.Fatal(err)
+	}
+	if failedJobStatus != "failed" || failedRunStatus != "failed" || failedAttemptOutcome != "failed" || failedEvent != "failed" {
+		t.Fatalf("failed result lifecycle job=%s run=%s attempt=%s event=%s", failedJobStatus, failedRunStatus, failedAttemptOutcome, failedEvent)
+	}
+
 	if _, err := db.Exec(ctx, "UPDATE probes SET status='disabled' WHERE id=$1::uuid", probeID); err != nil {
 		t.Fatal(err)
 	}

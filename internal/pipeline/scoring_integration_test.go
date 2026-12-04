@@ -58,18 +58,18 @@ func TestRegionalScoringKeepsObservationsAndHistorySeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := make(map[string]struct {
-		score float64
-		status string
+		score        float64
+		status       string
 		observations int
-		version int
+		version      int
 	})
 	for rows.Next() {
 		var region string
 		var item struct {
-			score float64
-			status string
+			score        float64
+			status       string
 			observations int
-			version int
+			version      int
 		}
 		if err := rows.Scan(&region, &item.score, &item.status, &item.observations, &item.version); err != nil {
 			rows.Close()

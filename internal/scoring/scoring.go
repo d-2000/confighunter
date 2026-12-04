@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	ScoreVersion        = 1
+	ScoreVersion        = 2
 	MinimumObservations = 3
 	ObservationTarget   = 10
 )

@@ -95,9 +95,9 @@ func (m *Manager) Import(ctx context.Context, body []byte) (ImportReport, error)
 			INSERT INTO configs
 				(protocol, fingerprint, status, fingerprint_algorithm, canonicalization_version,
 				 first_seen_at, last_seen_at, visibility, display_name)
-			VALUES ($1, $2, 'candidate', 'sha256', 1, now(), now(), 'private', $3)
+			VALUES ($1, $2, 'candidate', 'sha256', $4, now(), now(), 'private', $3)
 			ON CONFLICT (fingerprint) DO UPDATE SET last_seen_at=now()`,
-			cfg.Protocol, cfg.Fingerprint, "manual-"+cfg.Fingerprint[:8])
+			cfg.Protocol, cfg.Fingerprint, "manual-"+cfg.Fingerprint[:8], pipeline.CanonicalizationVersion)
 		if err != nil {
 			return report, fmt.Errorf("configmanager: upsert config: %w", err)
 		}

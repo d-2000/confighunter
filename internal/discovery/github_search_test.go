@@ -123,7 +123,9 @@ func TestGitHubProviderCombinesExplicitURLsAndAPIQuery(t *testing.T) {
 	if len(explicit.Candidates) != 1 || len(api.urls) != 0 {
 		t.Fatalf("explicit URL should not call API: result=%+v requests=%v", explicit, api.urls)
 	}
-	discovered, err := provider.DiscoverBatch(Context{Query:"vless subscription"})
+	searchProvider, err := NewGitHubProviderWithAPI(api)
+	if err != nil { t.Fatal(err) }
+	discovered, err := searchProvider.DiscoverBatch(Context{Query:"vless subscription"})
 	if err != nil { t.Fatal(err) }
 	if len(discovered.Candidates) != 1 || len(api.urls) != 2 {
 		t.Fatalf("search query did not use API: result=%+v requests=%v", discovered, api.urls)

@@ -195,7 +195,7 @@ func TestBrokerCleansAfterCancellation(t *testing.T) {
 
 func TestBrokerSerializesRuns(t *testing.T) {
 	runtime := &fakeSandboxRuntime{
-		handle:  SandboxHandle{ID: "sandbox-123"},
+		handle:      SandboxHandle{ID: "sandbox-123"},
 		waitStarted: make(chan struct{}),
 		releaseWait: make(chan struct{}),
 	}

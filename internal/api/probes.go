@@ -309,7 +309,7 @@ func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusInternalServerError, "probe job could not be completed")
 		return
 	}
-	_, err = tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,'succeeded',$2,jsonb_build_object('region',$3))", r.PathValue("id"), "probe:"+id, region)
+	_, err = tx.Exec(r.Context(), "INSERT INTO job_events(job_id,event_type,actor,metadata) VALUES($1,'succeeded',$2,jsonb_build_object('region',$3::text))", r.PathValue("id"), "probe:"+id, region)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe result audit failed")
 		return

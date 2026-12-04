@@ -56,7 +56,11 @@ func (w *Worker) processIsolatedBenchmark(ctx context.Context, payload json.RawM
 	}
 	plan, err := w.isolatedPlanBuilder.BuildIsolatedPlan(ctx, input.ConfigID)
 	if err != nil {
-		return fmt.Errorf("pipeline: build isolated benchmark plan: %w", err)
+		result := runner.Result{ErrorCode: "plan_build_failed"}
+		if writeErr := w.isolatedResultWriter.RecordIsolatedResult(ctx, input.TestRunID, input.ConfigID, result, err); writeErr != nil {
+			return fmt.Errorf("pipeline: persist isolated plan failure: %w", writeErr)
+		}
+		return permanentJobFailure("isolated_plan_rejected", errors.New("pipeline: isolated benchmark plan was rejected"))
 	}
 	defer clear(plan.ConfigJSON)
 	result, runErr := w.ExecuteIsolated(ctx, plan)
@@ -64,7 +68,7 @@ func (w *Worker) processIsolatedBenchmark(ctx context.Context, payload json.RawM
 		return fmt.Errorf("pipeline: persist isolated benchmark metadata: %w", err)
 	}
 	if runErr != nil {
-		return runErr
+		return permanentJobFailure("isolated_benchmark_failed", errors.New("pipeline: isolated benchmark execution failed"))
 	}
 	return nil
 }

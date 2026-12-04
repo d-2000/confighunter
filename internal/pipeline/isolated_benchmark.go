@@ -58,6 +58,7 @@ func (w *Worker) processIsolatedBenchmark(ctx context.Context, payload json.RawM
 	if err != nil {
 		return fmt.Errorf("pipeline: build isolated benchmark plan: %w", err)
 	}
+	defer clear(plan.ConfigJSON)
 	result, runErr := w.ExecuteIsolated(ctx, plan)
 	if err := w.isolatedResultWriter.RecordIsolatedResult(ctx, input.TestRunID, input.ConfigID, result, runErr); err != nil {
 		return fmt.Errorf("pipeline: persist isolated benchmark metadata: %w", err)

@@ -90,8 +90,8 @@ func TestGitHubSearchProviderRejectsIncompleteSearchAndTruncatedTrees(t *testing
 		t.Run(name, func(t *testing.T) {
 			provider, err := newTestGitHubSearchProvider(&stubGitHubAPI{responses: responses})
 			if err != nil {
-		t.Fatal(err)
-	}
+				t.Fatal(err)
+			}
 			if _, err := provider.DiscoverBatch(Context{Query: "subscription"}); err == nil {
 				t.Fatal("expected incomplete discovery to fail closed")
 			}

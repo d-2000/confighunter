@@ -89,12 +89,12 @@ jobs:
             .services.server.environment.DATABASE_MAX_CONNS == "7" and
             .services.worker.environment.DATABASE_MAX_CONNS == "7" and
             .services.worker.environment.DATABASE_CONNECT_TIMEOUT == "8s" and
-            .services.egress-gateway.environment.EGRESS_CONTROL_ADDR == "172.30.0.2:8091" and
-            .services.egress-gateway.environment.EGRESS_DATA_ADDR == "172.31.0.2:8092" and
+            .services["egress-gateway"].environment.EGRESS_CONTROL_ADDR == "172.30.0.2:8091" and
+            .services["egress-gateway"].environment.EGRESS_DATA_ADDR == "172.31.0.2:8092" and
             .services.worker.networks.egress_control != null and
             .services.worker.networks.egress_data == null and
-            .services.egress-gateway.networks.egress_control.ipv4_address == "172.30.0.2" and
-            .services.egress-gateway.networks.egress_data.ipv4_address == "172.31.0.2" and
+            .services["egress-gateway"].networks.egress_control.ipv4_address == "172.30.0.2" and
+            .services["egress-gateway"].networks.egress_data.ipv4_address == "172.31.0.2" and
             .networks.egress_control.internal == true and
             .networks.egress_data.internal == true
           ' >/dev/null

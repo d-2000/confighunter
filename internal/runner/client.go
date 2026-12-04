@@ -29,18 +29,18 @@ const (
 )
 
 type runnerRequest struct {
-	Engine     Engine          `json:"engine"`
-	ConfigJSON json.RawMessage `json:"config_json"`
-	TargetIP   string          `json:"target_ip"`
-	TargetPort uint16          `json:"target_port"`
-	Limits     runnerWireLimits `json:"limits"`
+	Engine      Engine           `json:"engine"`
+	ConfigJSON  json.RawMessage  `json:"config_json"`
+	TargetIP    string           `json:"target_ip"`
+	TargetPort  uint16           `json:"target_port"`
+	Limits      runnerWireLimits `json:"limits"`
 }
 
 type runnerWireLimits struct {
-	TimeoutMS   int64 `json:"timeout_ms"`
-	MemoryBytes int64 `json:"memory_bytes"`
-	CPUPercent  int   `json:"cpu_percent"`
-	MaxProcesses int  `json:"max_processes"`
+	TimeoutMS    int64 `json:"timeout_ms"`
+	MemoryBytes  int64 `json:"memory_bytes"`
+	CPUPercent   int   `json:"cpu_percent"`
+	MaxProcesses int   `json:"max_processes"`
 }
 
 type runnerResponse struct {
@@ -128,7 +128,7 @@ func (c *Client) ExecuteWithGrant(ctx context.Context, plan Plan, token string) 
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return Result{ErrorCode: "runner_unavailable"}, fmt.Errorf("runner: isolated control request failed")
+		return Result{ErrorCode: "runner_unavailable"}, errors.New("runner: isolated control request failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -143,7 +143,7 @@ func (c *Client) ExecuteWithGrant(ctx context.Context, plan Plan, token string) 
 	dec.DisallowUnknownFields()
 	var out runnerResponse
 	if dec.Decode(&out) != nil || dec.Decode(new(any)) != io.EOF ||
-		out.DurationMS < 0 || time.Duration(out.DurationMS)*time.Millisecond > plan.Limits.Timeout ||
+		out.DurationMS < 0 || out.DurationMS > plan.Limits.Timeout.Milliseconds() ||
 		len(out.ErrorCode) > 64 || !validRunnerErrorCode(out.ErrorCode) {
 		return Result{ErrorCode: "runner_response_invalid"}, ErrInvalidRunnerReply
 	}

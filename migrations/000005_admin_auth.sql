@@ -45,7 +45,7 @@ CREATE INDEX admin_sessions_admin_active_idx
     ON admin_sessions (admin_id, expires_at) WHERE revoked_at IS NULL;
 CREATE INDEX admin_sessions_expiry_idx ON admin_sessions (expires_at);
 
--- Store only keyed identifiers, never raw IP addresses or submitted usernames.
+-- Store only hashed identifiers, never raw IP addresses or submitted usernames.
 CREATE TABLE admin_login_attempts (
     id BIGSERIAL PRIMARY KEY,
     identifier_hash BYTEA NOT NULL CHECK (octet_length(identifier_hash) = 32),

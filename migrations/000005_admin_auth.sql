@@ -7,7 +7,7 @@ CREATE TABLE admin_users (
     password_hash TEXT NOT NULL,
     totp_secret_ciphertext BYTEA NOT NULL,
     totp_key_id TEXT NOT NULL,
-    bootstrap_token_hash BYTEA NOT NULL UNIQUE CHECK (octet_length(bootstrap_token_hash) = 32),
+    bootstrap_token_hash BYTEA UNIQUE CHECK (bootstrap_token_hash IS NULL OR octet_length(bootstrap_token_hash) = 32),
     totp_enabled_at TIMESTAMPTZ,
     disabled_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -54,4 +54,3 @@ CREATE TABLE admin_login_attempts (
 CREATE INDEX admin_login_attempts_identifier_time_idx
     ON admin_login_attempts (identifier_hash, attempted_at DESC);
 
-INSERT INTO schema_migrations (version) VALUES (5) ON CONFLICT DO NOTHING;

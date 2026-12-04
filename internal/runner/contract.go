@@ -44,8 +44,10 @@ type Limits struct {
 
 func DefaultLimits() Limits {
 	return Limits{
-		Timeout: maxTimeout, MemoryBytes: maxMemoryBytes,
-		CPUPercent: 100, MaxProcesses: maxProcesses,
+		Timeout:      maxTimeout,
+		MemoryBytes:  maxMemoryBytes,
+		CPUPercent:   100,
+		MaxProcesses: maxProcesses,
 	}
 }
 

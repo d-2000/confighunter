@@ -16,6 +16,7 @@ type Worker struct {
 	pollInterval      time.Duration
 	heartbeatInterval time.Duration
 	shutdownGrace     time.Duration
+	isolated          IsolatedExecutor
 }
 
 func NewWorker(queue *Queue, processor *Processor, logger *slog.Logger) (*Worker, error) {

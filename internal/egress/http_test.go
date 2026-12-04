@@ -3,6 +3,7 @@ package egress
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -87,6 +88,7 @@ func TestGrantAPIRequiresHMACAndRejectsReplay(t *testing.T) {
 	if err := json.Unmarshal(first.Body.Bytes(), &response); err != nil || response.Token == "" {
 		t.Fatalf("grant response invalid: %v", err)
 	}
+	req.Body = io.NopCloser(bytes.NewReader(payload))
 	replay := httptest.NewRecorder()
 	handler.ServeHTTP(replay, req)
 	if replay.Code != http.StatusConflict {

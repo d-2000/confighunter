@@ -24,6 +24,12 @@ type IsolatedBenchmarkResultWriter interface {
 	RecordIsolatedResult(context.Context, string, string, runner.Result, error) error
 }
 
+// IsolatedBenchmarkRunGuard prevents a recovered queue lease from executing a
+// benchmark again after its durable test run has already reached a terminal state.
+type IsolatedBenchmarkRunGuard interface {
+	IsolatedRunActive(context.Context, string, string) (bool, error)
+}
+
 type isolatedBenchmarkPayload struct {
 	ConfigID  string `json:"config_id"`
 	TestRunID string `json:"test_run_id"`
@@ -53,6 +59,15 @@ func (w *Worker) processIsolatedBenchmark(ctx context.Context, payload json.RawM
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return permanentJobFailure("invalid_job_payload", errors.New("pipeline: trailing benchmark_isolated payload"))
+	}
+	if guard, ok := w.isolatedPlanBuilder.(IsolatedBenchmarkRunGuard); ok {
+		active, err := guard.IsolatedRunActive(ctx, input.TestRunID, input.ConfigID)
+		if err != nil {
+			return fmt.Errorf("pipeline: inspect isolated benchmark run: %w", err)
+		}
+		if !active {
+			return nil
+		}
 	}
 	plan, err := w.isolatedPlanBuilder.BuildIsolatedPlan(ctx, input.ConfigID)
 	if err != nil {

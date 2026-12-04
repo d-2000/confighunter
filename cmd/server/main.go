@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/d-2000/confighunter/internal/api"
+	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/d-2000/confighunter/internal/config"
+	"github.com/d-2000/confighunter/internal/auth"
 	"github.com/d-2000/confighunter/internal/logging"
 	"github.com/d-2000/confighunter/internal/storage"
 )
@@ -35,6 +37,29 @@ func main() {
 
 	mux := http.NewServeMux()
 	(api.HealthHandler{DB: db, Version: cfg.AppVersion}).Register(mux)
+
+	keyID := os.Getenv("CONFIG_ENCRYPTION_ACTIVE_KEY_ID")
+	keyringPath := os.Getenv("CONFIG_ENCRYPTION_KEYS_FILE")
+	if keyID != "" || keyringPath != "" {
+		if keyID == "" || keyringPath == "" {
+			log.Error("both CONFIG_ENCRYPTION_ACTIVE_KEY_ID and CONFIG_ENCRYPTION_KEYS_FILE are required")
+			os.Exit(1)
+		}
+		envelope, err := pipeline.LoadKeyringFile(keyID, keyringPath)
+		if err != nil {
+			log.Error("load authentication keyring", "error", err)
+			os.Exit(1)
+		}
+		authService, err := auth.NewService(db, envelope, "ConfigHunter")
+		if err != nil {
+			log.Error("initialize authentication", "error", err)
+			os.Exit(1)
+		}
+		(api.AuthHandler{Service: authService, SecureCookie: cfg.AppEnv == "production"}).Register(mux)
+	} else if cfg.AppEnv == "production" {
+		log.Error("production server requires CONFIG_ENCRYPTION_ACTIVE_KEY_ID and CONFIG_ENCRYPTION_KEYS_FILE")
+		os.Exit(1)
+	}
 	server := &http.Server{
 		Addr: cfg.HTTPAddr, Handler: requestLog(log, mux),
 		ReadTimeout: cfg.HTTPReadTimeout, WriteTimeout: cfg.HTTPWriteTimeout,

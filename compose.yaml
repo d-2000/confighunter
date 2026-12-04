@@ -33,6 +33,10 @@ services:
       DATABASE_MAX_CONNS: ${DATABASE_MAX_CONNS:-5}
       DATABASE_MIN_CONNS: ${DATABASE_MIN_CONNS:-1}
       DATABASE_CONNECT_TIMEOUT: ${DATABASE_CONNECT_TIMEOUT:-5s}
+      CONFIG_ENCRYPTION_ACTIVE_KEY_ID: ${CONFIG_ENCRYPTION_ACTIVE_KEY_ID:?Set active key ID}
+      CONFIG_ENCRYPTION_KEYS_FILE: /run/secrets/config-encryption-keys.json
+    volumes:
+      - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -67,6 +71,21 @@ services:
     entrypoint: ["/app/migrate"]
     environment:
       DATABASE_URL: ${DATABASE_ADMIN_URL:?Set DATABASE_ADMIN_URL in .env}
+    profiles: ["ops"]
+
+  bootstrap-admin:
+    image: confighunter:${APP_VERSION:-local}
+    build: .
+    entrypoint: ["/app/bootstrap-admin"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      DATABASE_MAX_CONNS: ${DATABASE_MAX_CONNS:-5}
+      DATABASE_MIN_CONNS: ${DATABASE_MIN_CONNS:-1}
+      DATABASE_CONNECT_TIMEOUT: ${DATABASE_CONNECT_TIMEOUT:-5s}
+      CONFIG_ENCRYPTION_ACTIVE_KEY_ID: ${CONFIG_ENCRYPTION_ACTIVE_KEY_ID:?Set active key ID}
+      CONFIG_ENCRYPTION_KEYS_FILE: /run/secrets/config-encryption-keys.json
+    volumes:
+      - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
     profiles: ["ops"]
 
   rotate-keys:

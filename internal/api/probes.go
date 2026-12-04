@@ -29,10 +29,10 @@ type createProbeRequest struct {
 }
 
 type probeTaskPayload struct {
-	ConfigID string `json:"config_id"`
+	ConfigID  string `json:"config_id"`
 	TestRunID string `json:"test_run_id"`
-	Host string `json:"host"`
-	Port int `json:"port"`
+	Host      string `json:"host"`
+	Port      int    `json:"port"`
 }
 
 type probeResultRequest struct {

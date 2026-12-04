@@ -168,8 +168,8 @@ func TestProbeAuthenticatedClaimAndResultLifecycle(t *testing.T) {
 	if err := db.QueryRow(ctx, "SELECT event_type FROM job_events WHERE job_id=$1::uuid ORDER BY created_at DESC LIMIT 1", failedJobID).Scan(&failedEvent); err != nil {
 		t.Fatal(err)
 	}
-	if failedJobStatus != "failed" || failedRunStatus != "failed" || failedAttemptOutcome != "failed" || failedEvent != "failed" {
-		t.Fatalf("failed result lifecycle job=%s run=%s attempt=%s event=%s", failedJobStatus, failedRunStatus, failedAttemptOutcome, failedEvent)
+	if failedJobStatus != "succeeded" || failedRunStatus != "failed" || failedAttemptOutcome != "succeeded" || failedEvent != "succeeded" {
+		t.Fatalf("failed measurement lifecycle job=%s run=%s attempt=%s event=%s", failedJobStatus, failedRunStatus, failedAttemptOutcome, failedEvent)
 	}
 
 	if _, err := db.Exec(ctx, "UPDATE probes SET status='disabled' WHERE id=$1::uuid", probeID); err != nil {

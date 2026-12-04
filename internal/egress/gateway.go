@@ -29,11 +29,12 @@ var (
 )
 
 const (
-	maxGrantTTL         = 2 * time.Minute
-	maxGrantDuration    = 90 * time.Second
-	maxGrantConnections = 16
-	maxGrantBytes       = int64(64 << 20)
-	tokenBytes          = 32
+	maxGrantTTL          = 2 * time.Minute
+	maxGrantDuration     = 90 * time.Second
+	maxGrantConnections  = 16
+	maxGrantBytes        = int64(64 << 20)
+	maxRegistryGrantSize = 4096
+	tokenBytes           = 32
 )
 
 type Grant struct {
@@ -60,17 +61,20 @@ func NewRegistry() *Registry {
 	return &Registry{grants: make(map[[32]byte]*grantEntry)}
 }
 
+func (r *Registry) pruneExpiredLocked(now time.Time) {
+	for digest, entry := range r.grants {
+		if !now.Before(entry.grant.ExpiresAt) {
+			delete(r.grants, digest)
+		}
+	}
+}
+
 // Issue creates a high-entropy bearer token. Only its SHA-256 digest is retained.
 func (r *Registry) Issue(grant Grant) (string, error) {
 	if r == nil || !netpolicy.IsPublicAddr(grant.TargetIP) || grant.TargetPort == 0 ||
 		grant.MaxDuration <= 0 || grant.MaxDuration > maxGrantDuration ||
 		grant.MaxConnections <= 0 || grant.MaxConnections > maxGrantConnections ||
 		grant.MaxBytes <= 0 || grant.MaxBytes > maxGrantBytes {
-		return "", ErrInvalidGrant
-	}
-	now := time.Now()
-	if grant.ExpiresAt.IsZero() || !grant.ExpiresAt.After(now) ||
-		grant.ExpiresAt.After(now.Add(maxGrantTTL)) {
 		return "", ErrInvalidGrant
 	}
 	grant.TargetIP = grant.TargetIP.Unmap()
@@ -88,6 +92,15 @@ func (r *Registry) Issue(grant Grant) (string, error) {
 	defer r.mu.Unlock()
 	if r.grants == nil {
 		return "", ErrInvalidGrant
+	}
+	now := time.Now()
+	r.pruneExpiredLocked(now)
+	if grant.ExpiresAt.IsZero() || !grant.ExpiresAt.After(now) ||
+		grant.ExpiresAt.After(now.Add(maxGrantTTL)) {
+		return "", ErrInvalidGrant
+	}
+	if len(r.grants) >= maxRegistryGrantSize {
+		return "", ErrGrantLimit
 	}
 	r.grants[digest] = entry
 	return token, nil
@@ -117,8 +130,14 @@ func (r *Registry) acquire(token string, target netip.Addr, port uint16) (*lease
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	entry := r.grants[digest]
-	if entry == nil || !time.Now().Before(entry.grant.ExpiresAt) ||
-		entry.grant.TargetIP != target || entry.grant.TargetPort != port {
+	if entry == nil {
+		return nil, ErrInvalidGrant
+	}
+	if !time.Now().Before(entry.grant.ExpiresAt) {
+		delete(r.grants, digest)
+		return nil, ErrInvalidGrant
+	}
+	if entry.grant.TargetIP != target || entry.grant.TargetPort != port {
 		return nil, ErrInvalidGrant
 	}
 	if entry.active >= entry.grant.MaxConnections || entry.remaining.Load() <= 0 {

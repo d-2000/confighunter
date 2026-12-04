@@ -68,7 +68,8 @@
 - [ ] Standard/deep profiles, proxy protocol handshake, repeated reliability, jitter, and throughput measurements.
 - [x] Define a typed, bounded, fail-closed Xray/sing-box execution contract with no host-process fallback.
 - [x] Implement the in-memory egress grant registry and TCP CONNECT relay core with pinned target, revocation, and resource ceilings.
-- [ ] Add authenticated worker-to-gateway grant delivery and private-only gateway listener.
+- [x] Add HMAC-authenticated grant issuance, replay protection, and explicit private-listener bind validation.
+- [ ] Wire worker-to-gateway grant delivery and dedicated private network topology.
 - [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
 - [ ] Implement runner service, process lifecycle supervisor, and generated Xray/sing-box configuration.
 - [ ] Add rootless-network non-bypass tests on a disposable host before enabling engine execution.

@@ -31,10 +31,7 @@ func (f *fakeSandboxRuntime) Create(_ context.Context, spec SandboxSpec) (Sandbo
 	defer f.mu.Unlock()
 	f.createCalls++
 	f.createSpec = spec
-	if f.createErr != nil {
-		return SandboxHandle{}, f.createErr
-	}
-	return f.handle, nil
+	return f.handle, f.createErr
 }
 
 func (f *fakeSandboxRuntime) Wait(ctx context.Context, _ SandboxHandle) (SandboxOutcome, error) {

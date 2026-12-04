@@ -535,8 +535,8 @@ func TestBenchmarkTCPJobUsesPinnedPublicDestinationPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	var runID string
-	if err := db.QueryRow(ctx, `INSERT INTO test_runs(probe_id,profile,engine,started_at,status,region)
-		VALUES(NULL,'quick','tcp-connect-v1',NULL,'queued','external') RETURNING id::text`).Scan(&runID); err != nil {
+	if err := db.QueryRow(ctx, `INSERT INTO test_runs(config_id,probe_id,profile,engine,started_at,status,region)
+		VALUES($1::uuid,NULL,'quick','tcp-connect-v1',NULL,'queued','external') RETURNING id::text`, configID).Scan(&runID); err != nil {
 		t.Fatal(err)
 	}
 	payload, err := json.Marshal(map[string]string{"config_id": configID, "test_run_id": runID})

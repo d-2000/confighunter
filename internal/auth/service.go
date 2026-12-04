@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -31,9 +32,10 @@ const (
 )
 
 type Service struct {
-	db       *pgxpool.Pool
-	envelope *pipeline.Envelope
-	issuer   string
+	db                *pgxpool.Pool
+	envelope          *pipeline.Envelope
+	issuer            string
+	dummyPasswordHash string
 }
 
 type BootstrapResult struct {
@@ -64,7 +66,11 @@ func NewService(db *pgxpool.Pool, envelope *pipeline.Envelope, issuer string) (*
 	if issuer == "" {
 		issuer = "ConfigHunter"
 	}
-	return &Service{db: db, envelope: envelope, issuer: issuer}, nil
+	dummyHash, err := HashPassword("confighunter-dummy-password-never-valid")
+	if err != nil {
+		return nil, fmt.Errorf("auth: initialize dummy password verifier: %w", err)
+	}
+	return &Service{db: db, envelope: envelope, issuer: issuer, dummyPasswordHash: dummyHash}, nil
 }
 
 // Bootstrap creates the first administrator exactly once. The caller must
@@ -217,6 +223,7 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 		WHERE username=$1 AND disabled_at IS NULL`, username).
 		Scan(&adminID, &storedUsername, &passwordHash, &ciphertext, &keyID, &enabled)
 	if errors.Is(err, pgx.ErrNoRows) {
+		_, _ = VerifyPassword(s.dummyPasswordHash, password)
 		if recordErr := s.recordLoginFailure(ctx, identifiers); recordErr != nil {
 			return LoginResult{}, fmt.Errorf("auth: record failed login: %w", recordErr)
 		}
@@ -242,6 +249,16 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 		return LoginResult{}, fmt.Errorf("auth: begin login: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", loginLockID(identifiers)); err != nil {
+		return LoginResult{}, fmt.Errorf("auth: lock login rate-limit key: %w", err)
+	}
+	limited, err = s.isRateLimitedTx(ctx, tx, identifiers)
+	if err != nil {
+		return LoginResult{}, fmt.Errorf("auth: recheck login rate limit: %w", err)
+	}
+	if limited {
+		return LoginResult{}, ErrRateLimited
+	}
 
 	accepted := false
 	if step, ok := VerifyTOTPAt(string(secret), code, time.Now()); ok {
@@ -347,13 +364,47 @@ func (s *Service) isRateLimited(ctx context.Context, identifiers [][]byte) (bool
 	return count >= loginLimit*2, err
 }
 
+func (s *Service) isRateLimitedTx(ctx context.Context, tx pgx.Tx, identifiers [][]byte) (bool, error) {
+	var count int
+	err := tx.QueryRow(ctx, `
+		SELECT count(*) FROM admin_login_attempts
+		WHERE identifier_hash = ANY($1) AND succeeded=false AND attempted_at > now() - interval '15 minutes'`,
+		identifiers).Scan(&count)
+	return count >= loginLimit*2, err
+}
+
 func (s *Service) recordLoginFailure(ctx context.Context, identifiers [][]byte) error {
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
+	if err != nil {
+		return fmt.Errorf("begin failed-login record: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", loginLockID(identifiers)); err != nil {
+		return fmt.Errorf("lock failed-login record: %w", err)
+	}
+	limited, err := s.isRateLimitedTx(ctx, tx, identifiers)
+	if err != nil {
+		return err
+	}
+	if limited {
+		return ErrRateLimited
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM admin_login_attempts WHERE attempted_at < now() - interval '24 hours'"); err != nil {
+		return fmt.Errorf("prune old login attempts: %w", err)
+	}
 	for _, id := range identifiers {
-		if _, err := s.db.Exec(ctx, "INSERT INTO admin_login_attempts(identifier_hash, succeeded) VALUES ($1, false)", id); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO admin_login_attempts(identifier_hash, succeeded) VALUES ($1, false)", id); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit(ctx)
+}
+
+func loginLockID(identifiers [][]byte) int64 {
+	if len(identifiers) < 2 || len(identifiers[1]) < 8 {
+		return 0
+	}
+	return int64(binary.BigEndian.Uint64(identifiers[1][:8]))
 }
 
 func loginIdentifiers(username, remoteAddr string) [][]byte {

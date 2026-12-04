@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/d-2000/confighunter/internal/pipeline"
 )
 
 func TestProbeAuthenticatedClaimAndResultLifecycle(t *testing.T) {
@@ -84,6 +86,14 @@ func TestProbeAuthenticatedClaimAndResultLifecycle(t *testing.T) {
 	result := request(http.MethodPost, "/probe/v1/jobs/"+jobID+"/result", resultBody, claimed.Job.LeaseToken)
 	if result.Code != http.StatusNoContent {
 		t.Fatalf("result status = %d, body=%s", result.Code, result.Body.String())
+	}
+	var attemptOutcome string
+	var attemptFinished time.Time
+	if err := db.QueryRow(ctx, "SELECT outcome,finished_at FROM job_attempts WHERE job_id=$1::uuid AND attempt_number=1", jobID).Scan(&attemptOutcome, &attemptFinished); err != nil {
+		t.Fatal(err)
+	}
+	if attemptOutcome != "succeeded" || attemptFinished.IsZero() {
+		t.Fatalf("completed attempt outcome=%s finished_at=%v", attemptOutcome, attemptFinished)
 	}
 	replay := request(http.MethodPost, "/probe/v1/jobs/"+jobID+"/result", resultBody, claimed.Job.LeaseToken)
 	if replay.Code != http.StatusConflict {
@@ -261,5 +271,70 @@ func TestProbeClaimFailsRunAfterExpiredLeaseExhaustsAttempts(t *testing.T) {
 	}
 	if jobStatus != "failed" || runStatus != "failed" || errorCode != "probe_lease_expired" || attemptOutcome != "lease_expired" || resultCount != 1 {
 		t.Fatalf("exhausted state job=%s run=%s error=%s attempt=%s results=%d", jobStatus, runStatus, errorCode, attemptOutcome, resultCount)
+	}
+}
+
+
+// The main worker also reaps probe jobs; exhausted probe runs must not remain running.
+func TestWorkerQueueReaperFinalizesExhaustedProbeRun(t *testing.T) {
+	db := scoringIntegrationDB(t)
+	ctx := context.Background()
+	token := "chp_DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"
+	digest := sha256.Sum256([]byte(token))
+	var probeID, configID, runID, jobID string
+	if err := db.QueryRow(ctx, `INSERT INTO probes(name,region,credential_hash,status)
+		VALUES('worker-reaper-probe','iran-vps',$1,'active') RETURNING id::text`,
+		hex.EncodeToString(digest[:])).Scan(&probeID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "INSERT INTO configs(protocol,fingerprint) VALUES('vless','worker-reaper-fixture') RETURNING id::text").Scan(&configID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO test_runs(config_id,probe_id,profile,engine,started_at,status,region)
+		VALUES($1::uuid,$2::uuid,'quick','tcp-connect-v1',now(),'running','iran-vps') RETURNING id::text`,
+		configID, probeID).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(probeTaskPayload{ConfigID: configID, TestRunID: runID, Host: "1.1.1.1", Port: 443})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO jobs(job_type,status,payload,queue_name,priority,max_attempts,attempts,probe_id,lease_owner,lease_token,lease_until)
+		VALUES('probe_tcp','running',$1,'probe',0,2,2,$2::uuid,'probe:'||$2::text,gen_random_uuid(),now()-interval '1 second')
+		RETURNING id::text`, payload, probeID).Scan(&jobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "INSERT INTO job_attempts(job_id,attempt_number,worker_id) VALUES($1::uuid,2,$2)", jobID, "probe:"+probeID); err != nil {
+		t.Fatal(err)
+	}
+
+	queue, err := pipeline.NewQueue(db, "worker-reaper-test", 2*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := queue.Claim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job != nil {
+		t.Fatalf("worker unexpectedly claimed probe queue job: %#v", job)
+	}
+
+	var jobStatus, runStatus, runError, attemptOutcome string
+	var resultCount int
+	if err := db.QueryRow(ctx, "SELECT status FROM jobs WHERE id=$1::uuid", jobID).Scan(&jobStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "SELECT status,error_code FROM test_runs WHERE id=$1::uuid", runID).Scan(&runStatus, &runError); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "SELECT outcome FROM job_attempts WHERE job_id=$1::uuid AND attempt_number=2", jobID).Scan(&attemptOutcome); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM test_results WHERE run_id=$1::uuid AND config_id=$2::uuid AND stage='tcp_connect' AND status='failed' AND error_code='probe_lease_expired'", runID, configID).Scan(&resultCount); err != nil {
+		t.Fatal(err)
+	}
+	if jobStatus != "failed" || runStatus != "failed" || runError != "probe_lease_expired" || attemptOutcome != "lease_expired" || resultCount != 1 {
+		t.Fatalf("reaper state job=%s run=%s error=%s attempt=%s results=%d", jobStatus, runStatus, runError, attemptOutcome, resultCount)
 	}
 }

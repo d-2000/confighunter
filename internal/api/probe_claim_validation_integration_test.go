@@ -1,0 +1,62 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestProbeClaimRollsBackWhenRunIsNoLongerClaimable(t *testing.T) {
+	db := scoringIntegrationDB(t)
+	ctx := context.Background()
+	token := "chp_EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE"
+	digest := sha256.Sum256([]byte(token))
+	var probeID, configID, runID, jobID string
+	if err := db.QueryRow(ctx, `INSERT INTO probes(name,region,credential_hash,status)
+		VALUES('terminal-run-probe','external',$1,'active') RETURNING id::text`,
+		hex.EncodeToString(digest[:])).Scan(&probeID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "INSERT INTO configs(protocol,fingerprint) VALUES('vless','terminal-run-probe-fixture') RETURNING id::text").Scan(&configID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO test_runs(config_id,probe_id,profile,engine,started_at,status,region)
+		VALUES($1::uuid,$2::uuid,'quick','tcp-connect-v1',now(),'succeeded','external') RETURNING id::text`,
+		configID, probeID).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(probeTaskPayload{ConfigID: configID, TestRunID: runID, Host: "1.1.1.1", Port: 443})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `INSERT INTO jobs(job_type,status,payload,queue_name,priority,max_attempts,probe_id)
+		VALUES('probe_tcp','queued',$1,'probe',0,2,$2::uuid) RETURNING id::text`, payload, probeID).Scan(&jobID); err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	(ProbeHandler{DB: db}).RegisterAgent(mux)
+	req := httptest.NewRequest(http.MethodGet, "/probe/v1/jobs/claim", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("claim status = %d, want 409; body=%s", rec.Code, rec.Body.String())
+	}
+
+	var jobStatus string
+	var attempts, attemptRows int
+	if err := db.QueryRow(ctx, "SELECT status,attempts FROM jobs WHERE id=$1::uuid", jobID).Scan(&jobStatus, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM job_attempts WHERE job_id=$1::uuid", jobID).Scan(&attemptRows); err != nil {
+		t.Fatal(err)
+	}
+	if jobStatus != "queued" || attempts != 0 || attemptRows != 0 {
+		t.Fatalf("claim was not rolled back: job=%s attempts=%d attempt_rows=%d", jobStatus, attempts, attemptRows)
+	}
+}

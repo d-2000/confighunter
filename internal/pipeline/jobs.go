@@ -68,12 +68,23 @@ func (q *Queue) Claim(ctx context.Context) (*Job, error) {
 				completed_at = CASE WHEN attempts >= max_attempts THEN now() ELSE NULL END,
 				available_at = now(), updated_at = now()
 			WHERE status = 'running' AND lease_until <= now()
-			RETURNING id, attempts, status
+			RETURNING id, payload, attempts, status, queue_name, job_type
 		), closed_attempts AS (
 			UPDATE job_attempts a SET finished_at = now(), outcome = 'lease_expired', error_code = 'lease_expired'
 			FROM expired e
 			WHERE a.job_id = e.id AND a.attempt_number = e.attempts AND a.finished_at IS NULL
 			RETURNING a.job_id
+		), failed_runs AS (
+			UPDATE test_runs tr SET status = 'failed', finished_at = now(), error_code = 'probe_lease_expired'
+			FROM expired e
+			WHERE e.queue_name = 'probe' AND e.job_type = 'probe_tcp' AND e.status = 'failed'
+			  AND tr.id = (e.payload->>'test_run_id')::uuid AND tr.status IN ('queued', 'running')
+			RETURNING tr.id, tr.config_id
+		), failed_results AS (
+			INSERT INTO test_results (run_id, config_id, stage, status, error_code)
+			SELECT id, config_id, 'tcp_connect', 'failed', 'probe_lease_expired'
+			FROM failed_runs WHERE config_id IS NOT NULL
+			RETURNING run_id
 		)
 		INSERT INTO job_events (job_id, event_type, actor, metadata)
 		SELECT id, 'lease_expired', 'queue-reaper', jsonb_build_object('attempt', attempts, 'status', status)

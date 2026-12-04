@@ -109,9 +109,8 @@ jobs:
           if docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -c "CREATE TABLE public._app_role_must_not_ddl(id integer)"'; then
             echo "Runtime database role unexpectedly has DDL privileges"
             exit 1
-          else
-            true
           fi
+          exit 0
       - name: Test backup directory isolation
         run: |
           test_root="$(mktemp -d)"

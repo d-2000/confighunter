@@ -205,6 +205,9 @@ func TestBrokerSerializesRuns(t *testing.T) {
 		firstDone <- err
 	}()
 	<-runtime.waitStarted
+	if broker.State() != BrokerRunning {
+		t.Fatalf("state=%s while wait is blocked, want running", broker.State())
+	}
 	secondDone := make(chan error, 1)
 	go func() {
 		_, err := broker.ExecuteWithGrant(context.Background(), validPlan(t), validGrantToken())

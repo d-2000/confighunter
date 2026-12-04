@@ -9,7 +9,9 @@ import (
 func TestParseConfigBatchReportsInvalidAndDuplicateLines(t *testing.T) {
 	body := []byte("# feed\nvless://id@EXAMPLE.org:443?security=tls#one\nvless://id@example.org:443?security=tls#two\nnot-a-config\n")
 	got, err := ParseConfigBatch(body)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Accepted != 1 || got.Duplicates != 1 || got.Rejected != 1 || got.TotalLines != 3 {
 		t.Fatalf("unexpected report: %+v", got)
 	}

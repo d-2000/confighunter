@@ -298,7 +298,7 @@ func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {
 	if input.Status == "success" {
 		runStatus = "succeeded"
 	}
-	tag, err := tx.Exec(r.Context(), "UPDATE test_runs SET status=$1,started_at=COALESCE(started_at,now()),finished_at=now(),error_code=NULLIF($2,'') WHERE id=$3::uuid AND probe_id=$4::uuid AND config_id=$5::uuid", runStatus, input.ErrorCode, runID, id, configID)
+	tag, err := tx.Exec(r.Context(), "UPDATE test_runs SET status=$1,started_at=COALESCE(started_at,now()),finished_at=now(),error_code=NULLIF($2,''),region=$6 WHERE id=$3::uuid AND probe_id=$4::uuid AND config_id=$5::uuid", runStatus, input.ErrorCode, runID, id, configID, region)
 	if err != nil || tag.RowsAffected() != 1 {
 		writeAuthError(w, http.StatusInternalServerError, "probe run could not be completed")
 		return

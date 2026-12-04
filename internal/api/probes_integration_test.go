@@ -274,7 +274,6 @@ func TestProbeClaimFailsRunAfterExpiredLeaseExhaustsAttempts(t *testing.T) {
 	}
 }
 
-
 // The main worker also reaps probe jobs; exhausted probe runs must not remain running.
 func TestWorkerQueueReaperFinalizesExhaustedProbeRun(t *testing.T) {
 	db := scoringIntegrationDB(t)

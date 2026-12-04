@@ -174,12 +174,13 @@ func TestBrokerCleansAfterCancellation(t *testing.T) {
 	}
 	broker := newFakeBroker(t, runtime)
 	ctx, cancel := context.WithCancel(context.Background())
+	waitStarted := runtime.waitStarted
 	done := make(chan error, 1)
 	go func() {
 		_, err := broker.ExecuteWithGrant(ctx, validPlan(t), validGrantToken())
 		done <- err
 	}()
-	<-runtime.waitStarted
+	<-waitStarted
 	cancel()
 	if err := <-done; !errors.Is(err, ErrSandboxWait) {
 		t.Fatalf("error=%v", err)
@@ -196,12 +197,13 @@ func TestBrokerSerializesRuns(t *testing.T) {
 		releaseWait: make(chan struct{}),
 	}
 	broker := newFakeBroker(t, runtime)
+	waitStarted := runtime.waitStarted
 	firstDone := make(chan error, 1)
 	go func() {
 		_, err := broker.ExecuteWithGrant(context.Background(), validPlan(t), validGrantToken())
 		firstDone <- err
 	}()
-	<-runtime.waitStarted
+	<-waitStarted
 	if broker.State() != BrokerRunning {
 		t.Fatalf("state=%s while wait is blocked, want running", broker.State())
 	}

@@ -182,7 +182,7 @@ func NewHTTPHandler(registry *Registry, gateway *Gateway, authenticator *Authent
 		expires := time.Now().Add(time.Duration(input.TTLSeconds) * time.Second)
 		token, err := registry.Issue(Grant{
 			TargetIP: ip, TargetPort: input.TargetPort, ExpiresAt: expires,
-			MaxDuration: time.Duration(input.MaxDurationSeconds) * time.Second,
+			MaxDuration:    time.Duration(input.MaxDurationSeconds) * time.Second,
 			MaxConnections: input.MaxConnections, MaxBytes: input.MaxBytes,
 		})
 		if err != nil {

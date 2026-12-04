@@ -71,6 +71,7 @@ jobs:
           export DATABASE_URL=postgres://confighunter_app:ci-only-app-password@postgres:5432/confighunter?sslmode=disable
           export CONFIG_ENCRYPTION_ACTIVE_KEY_ID=ci-key
           export CONFIG_ENCRYPTION_KEYS_HOST_PATH=/tmp/ci-keyring.json
+          export EGRESS_HMAC_KEY_HOST_PATH=/tmp/ci-egress-hmac.key
           export HTTP_READ_TIMEOUT=7s
           export HTTP_WRITE_TIMEOUT=11s
           export HTTP_IDLE_TIMEOUT=61s
@@ -87,7 +88,15 @@ jobs:
             .services.server.environment.SHUTDOWN_TIMEOUT == "17s" and
             .services.server.environment.DATABASE_MAX_CONNS == "7" and
             .services.worker.environment.DATABASE_MAX_CONNS == "7" and
-            .services.worker.environment.DATABASE_CONNECT_TIMEOUT == "8s"
+            .services.worker.environment.DATABASE_CONNECT_TIMEOUT == "8s" and
+            .services.egress-gateway.environment.EGRESS_CONTROL_ADDR == "172.30.0.2:8091" and
+            .services.egress-gateway.environment.EGRESS_DATA_ADDR == "172.31.0.2:8092" and
+            .services.worker.networks.egress_control != null and
+            .services.worker.networks.egress_data == null and
+            .services.egress-gateway.networks.egress_control.ipv4_address == "172.30.0.2" and
+            .services.egress-gateway.networks.egress_data.ipv4_address == "172.31.0.2" and
+            .networks.egress_control.internal == true and
+            .networks.egress_data.internal == true
           ' >/dev/null
           docker compose up -d postgres
           bash ./ops/bootstrap-app-role.sh

@@ -1,6 +1,9 @@
 package discovery
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestGitHubProviderConvertsBlobURLToRawURL(t *testing.T) {
 	provider := NewGitHubProvider()
@@ -50,5 +53,13 @@ func TestProviderEnforcesBatchLimit(t *testing.T) {
 	_, err := provider.DiscoverBatch(Context{Query: "https://one.example/feed\nhttps://two.example/feed", Limit: 1})
 	if err == nil {
 		t.Fatal("expected source batch limit error")
+	}
+}
+
+func TestProviderRejectsOversizedInput(t *testing.T) {
+	provider := NewWebProvider()
+	_, err := provider.DiscoverBatch(Context{Query: strings.Repeat("a", maxSourceBatchBytes+1), Limit: 100})
+	if err == nil {
+		t.Fatal("expected source batch byte limit error")
 	}
 }

@@ -24,6 +24,12 @@ type IsolatedBenchmarkResultWriter interface {
 	RecordIsolatedResult(context.Context, string, string, runner.Result, error) error
 }
 
+// IsolatedBenchmarkRunGuard prevents a recovered queue lease from executing a
+// benchmark again after its durable test run has already reached a terminal state.
+type IsolatedBenchmarkRunGuard interface {
+	IsolatedRunActive(context.Context, string, string) (bool, error)
+}
+
 type isolatedBenchmarkPayload struct {
 	ConfigID  string `json:"config_id"`
 	TestRunID string `json:"test_run_id"`
@@ -54,16 +60,33 @@ func (w *Worker) processIsolatedBenchmark(ctx context.Context, payload json.RawM
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
 		return permanentJobFailure("invalid_job_payload", errors.New("pipeline: trailing benchmark_isolated payload"))
 	}
+	if guard, ok := w.isolatedPlanBuilder.(IsolatedBenchmarkRunGuard); ok {
+		active, err := guard.IsolatedRunActive(ctx, input.TestRunID, input.ConfigID)
+		if err != nil {
+			return fmt.Errorf("pipeline: inspect isolated benchmark run: %w", err)
+		}
+		if !active {
+			return nil
+		}
+	}
 	plan, err := w.isolatedPlanBuilder.BuildIsolatedPlan(ctx, input.ConfigID)
 	if err != nil {
-		return fmt.Errorf("pipeline: build isolated benchmark plan: %w", err)
+		result := runner.Result{ErrorCode: "plan_build_failed"}
+		if writeErr := w.isolatedResultWriter.RecordIsolatedResult(ctx, input.TestRunID, input.ConfigID, result, err); writeErr != nil {
+			return fmt.Errorf("pipeline: persist isolated plan failure: %w", writeErr)
+		}
+		return permanentJobFailure("isolated_plan_rejected", errors.New("pipeline: isolated benchmark plan was rejected"))
 	}
+	defer clear(plan.ConfigJSON)
 	result, runErr := w.ExecuteIsolated(ctx, plan)
+	if runErr == nil && (result.ErrorCode != "" || result.ExitCode != 0) {
+		runErr = errors.New("pipeline: isolated executor returned a failure status")
+	}
 	if err := w.isolatedResultWriter.RecordIsolatedResult(ctx, input.TestRunID, input.ConfigID, result, runErr); err != nil {
 		return fmt.Errorf("pipeline: persist isolated benchmark metadata: %w", err)
 	}
 	if runErr != nil {
-		return runErr
+		return permanentJobFailure("isolated_benchmark_failed", errors.New("pipeline: isolated benchmark execution failed"))
 	}
 	return nil
 }

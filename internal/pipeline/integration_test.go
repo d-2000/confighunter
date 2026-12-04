@@ -12,6 +12,7 @@ import (
 
 	"github.com/d-2000/confighunter/internal/collector"
 	"github.com/d-2000/confighunter/internal/migrate"
+	"github.com/d-2000/confighunter/internal/runner"
 	"github.com/d-2000/confighunter/internal/storage"
 	"github.com/d-2000/confighunter/migrations"
 	"github.com/jackc/pgx/v5"
@@ -580,5 +581,54 @@ func TestBenchmarkTCPJobUsesPinnedPublicDestinationPolicy(t *testing.T) {
 	}
 	if strings.Contains(string(stored), "private-credential") {
 		t.Fatal("encrypted config version contains plaintext credential")
+	}
+}
+
+func TestIsolatedBenchmarkStorePersistsMetadataAndGuardsTerminalRuns(t *testing.T) {
+	db := integrationDB(t)
+	ctx := context.Background()
+	var configID, runID string
+	if err := db.QueryRow(ctx, "INSERT INTO configs(protocol,fingerprint) VALUES('vless','isolated-store-test') RETURNING id::text").Scan(&configID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "INSERT INTO test_runs(config_id,probe_id,profile,engine,started_at,status,region) VALUES($1::uuid,NULL,'isolated','isolated-runner-v1',NULL,'queued','external') RETURNING id::text", configID).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
+	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("i", 32)))
+	envelope, err := NewEnvelope("isolated-store-key", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewIsolatedBenchmarkStore(db, envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := store.IsolatedRunActive(ctx, runID, configID)
+	if err != nil || !active {
+		t.Fatalf("queued run active = %v, %v", active, err)
+	}
+	result := runner.Result{Duration: 250 * time.Millisecond}
+	if err := store.RecordIsolatedResult(ctx, runID, configID, result, nil); err != nil {
+		t.Fatal(err)
+	}
+	active, err = store.IsolatedRunActive(ctx, runID, configID)
+	if err != nil || active {
+		t.Fatalf("completed run active = %v, %v", active, err)
+	}
+	// A recovered queue lease must not duplicate or overwrite a committed result.
+	if err := store.RecordIsolatedResult(ctx, runID, configID, result, nil); err != nil {
+		t.Fatalf("idempotent result retry: %v", err)
+	}
+	var runStatus, resultStatus, stage string
+	var count int
+	var duration int64
+	if err := db.QueryRow(ctx, "SELECT status FROM test_runs WHERE id=$1::uuid", runID).Scan(&runStatus); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "SELECT count(*),max(stage),max(status),max(execution_duration_ms) FROM test_results WHERE run_id=$1::uuid", runID).Scan(&count, &stage, &resultStatus, &duration); err != nil {
+		t.Fatal(err)
+	}
+	if runStatus != "succeeded" || count != 1 || stage != "isolated_proxy" || resultStatus != "success" || duration != 250 {
+		t.Fatalf("persisted isolated result = run:%s count:%d stage:%s status:%s duration_ms:%v", runStatus, count, stage, resultStatus, duration)
 	}
 }

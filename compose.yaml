@@ -35,6 +35,8 @@ services:
       DATABASE_CONNECT_TIMEOUT: ${DATABASE_CONNECT_TIMEOUT:-5s}
       CONFIG_ENCRYPTION_ACTIVE_KEY_ID: ${CONFIG_ENCRYPTION_ACTIVE_KEY_ID:?Set active key ID}
       CONFIG_ENCRYPTION_KEYS_FILE: /run/secrets/config-encryption-keys.json
+      ISOLATED_BENCHMARK_ENQUEUE_ENABLED: ${ISOLATED_BENCHMARK_ENQUEUE_ENABLED:-false}
+      RUNNER_CONTROL_ENABLED: ${RUNNER_CONTROL_ENABLED:-false}
     volumes:
       - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
     ports:
@@ -60,7 +62,7 @@ services:
       RUNNER_CONTROL_ENDPOINT: http://172.32.0.2:8093
       EGRESS_CONTROL_ENDPOINT: http://172.30.0.2:8091
       EGRESS_HMAC_KEY_FILE: /run/secrets/egress-hmac.key
-      RUNNER_CONTROL_ENABLED: "false"
+      RUNNER_CONTROL_ENABLED: ${RUNNER_CONTROL_ENABLED:-false}
     volumes:
       - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
     networks:

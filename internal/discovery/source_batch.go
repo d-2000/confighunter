@@ -9,11 +9,11 @@ import (
 )
 
 type SourceBatchReport struct {
-	Total      int
-	Accepted   int
-	Duplicates int
-	Rejected   int
-	Sources    []Source
+	Total      int      `json:"total"`
+	Accepted   int      `json:"accepted"`
+	Duplicates int      `json:"duplicates"`
+	Rejected   int      `json:"rejected"`
+	Sources    []Source `json:"sources,omitempty"`
 }
 
 type SourceBatchManager struct {
@@ -177,7 +177,7 @@ func (r *SourceRepository) registerCandidates(ctx context.Context, candidates []
 		}
 		source, err := scanSource(tx.QueryRow(ctx, `
 			SELECT id::text, source_type, canonical_url, COALESCE(display_name, ''),
-				COALESCE(description, ''), status, discovered_by
+				COALESCE(description, ''), status, discovered_by, polling_interval_seconds
 			FROM sources WHERE canonical_url=$1`, normalized.URL))
 		if err != nil {
 			return SourceBatchReport{}, err
@@ -206,7 +206,7 @@ type sourceScanner interface {
 func scanSource(row sourceScanner) (Source, error) {
 	var source Source
 	if err := row.Scan(&source.ID, &source.Type, &source.URL, &source.Name,
-		&source.Description, &source.Status, &source.DiscoveredBy); err != nil {
+		&source.Description, &source.Status, &source.DiscoveredBy, &source.PollingIntervalSeconds); err != nil {
 		return Source{}, fmt.Errorf("discovery: load registered source: %w", err)
 	}
 	return source, nil

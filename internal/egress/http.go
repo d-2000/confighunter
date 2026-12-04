@@ -147,9 +147,15 @@ func NewHTTPHandler(registry *Registry, gateway *Gateway, authenticator *Authent
 		return nil, errors.New("egress: registry, matching gateway, and authenticator are required")
 	}
 	mux := http.NewServeMux()
-	// CONNECT requests use authority-form targets and have an empty URL path.
-	// A method-only pattern is required to match the standard CONNECT form.
-	mux.Handle("CONNECT", gateway)
+	// CONNECT requests use authority-form targets and may have an empty URL path.
+	// Route them through the catch-all handler instead of a path-specific pattern.
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect {
+			gateway.ServeHTTP(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	}))
 	mux.HandleFunc("POST /v1/grants", func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGrantRequestBytes))
 		if err != nil {

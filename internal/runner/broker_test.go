@@ -41,6 +41,7 @@ func (f *fakeSandboxRuntime) Wait(ctx context.Context, _ SandboxHandle) (Sandbox
 	f.mu.Lock()
 	f.waitCalls++
 	started, release := f.waitStarted, f.releaseWait
+	f.waitStarted = nil
 	outcome, waitErr := f.outcome, f.waitErr
 	f.mu.Unlock()
 	if started != nil {

@@ -9,21 +9,21 @@ import (
 )
 
 type fakeSandboxRuntime struct {
-	mu          sync.Mutex
-	handle      SandboxHandle
-	outcome     SandboxOutcome
-	createErr   error
-	waitErr     error
-	terminateErr error
-	removeErr   error
-	createCalls int
-	waitCalls   int
+	mu             sync.Mutex
+	handle         SandboxHandle
+	outcome        SandboxOutcome
+	createErr      error
+	waitErr        error
+	terminateErr   error
+	removeErr      error
+	createCalls    int
+	waitCalls      int
 	terminateCalls int
-	removeCalls int
-	createSpec  SandboxSpec
-	cleanupCtxOK bool
-	waitStarted chan struct{}
-	releaseWait chan struct{}
+	removeCalls    int
+	createSpec     SandboxSpec
+	cleanupCtxOK   bool
+	waitStarted    chan struct{}
+	releaseWait    chan struct{}
 }
 
 func (f *fakeSandboxRuntime) Create(_ context.Context, spec SandboxSpec) (SandboxHandle, error) {
@@ -235,7 +235,7 @@ func TestBrokerRejectsInvalidRuntimeHandleAndFailsClosed(t *testing.T) {
 	}
 }
 
-type panicTerminateRuntime struct { *fakeSandboxRuntime }
+type panicTerminateRuntime struct {\n\t*fakeSandboxRuntime\n}
 
 func (p *panicTerminateRuntime) Terminate(context.Context, SandboxHandle) error {
 	p.terminateCalls++

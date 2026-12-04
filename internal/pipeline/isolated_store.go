@@ -33,6 +33,21 @@ func NewIsolatedBenchmarkStore(db *pgxpool.Pool, envelope *Envelope) (*IsolatedB
 	return &IsolatedBenchmarkStore{db: db, envelope: envelope, resolver: net.DefaultResolver}, nil
 }
 
+func (s *IsolatedBenchmarkStore) IsolatedRunActive(ctx context.Context, runID, configID string) (bool, error) {
+	if s == nil || s.db == nil || !validIsolatedUUID(runID) || !validIsolatedUUID(configID) {
+		return false, errors.New("pipeline: invalid isolated benchmark run identity")
+	}
+	var status string
+	err := s.db.QueryRow(ctx, "SELECT status FROM test_runs WHERE id=$1::uuid AND config_id=$2::uuid", runID, configID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, errors.New("pipeline: isolated test run does not match config")
+	}
+	if err != nil {
+		return false, fmt.Errorf("pipeline: load isolated test run status: %w", err)
+	}
+	return status == "queued" || status == "running", nil
+}
+
 func (s *IsolatedBenchmarkStore) BuildIsolatedPlan(ctx context.Context, configID string) (runner.Plan, error) {
 	if s == nil || s.db == nil || s.envelope == nil || !validIsolatedUUID(configID) {
 		return runner.Plan{}, errors.New("pipeline: invalid isolated benchmark config")
@@ -335,6 +350,9 @@ func (s *IsolatedBenchmarkStore) RecordIsolatedResult(ctx context.Context, runID
 	}
 	if err != nil {
 		return fmt.Errorf("pipeline: lock isolated test run: %w", err)
+	}
+	if currentStatus == "succeeded" || currentStatus == "failed" {
+		return nil
 	}
 	if currentStatus != "queued" && currentStatus != "running" {
 		return errors.New("pipeline: isolated test run is no longer active")

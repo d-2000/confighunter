@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/d-2000/confighunter/internal/scoring"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -57,6 +59,21 @@ func (h ScoringHandler) sources(w http.ResponseWriter, r *http.Request) {
 	h.list(w, r, false)
 }
 
+func validScoringRegion(region string) bool {
+	if region == "" {
+		return false
+	}
+	for i, ch := range region {
+		if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '_' && ch != '-' {
+			return false
+		}
+		if i == 0 && ((ch < 'a' || ch > 'z') && (ch < '0' || ch > '9')) {
+			return false
+		}
+	}
+	return len(region) <= 32
+}
+
 func (h ScoringHandler) list(w http.ResponseWriter, r *http.Request, configs bool) {
 	if h.DB == nil {
 		writeAuthError(w, http.StatusServiceUnavailable, "scoring is unavailable")
@@ -73,6 +90,12 @@ func (h ScoringHandler) list(w http.ResponseWriter, r *http.Request, configs boo
 		return
 	}
 
+	region := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("region")))
+	if len(region) > 32 || (region != "" && !validScoringRegion(region)) {
+		writeAuthError(w, http.StatusBadRequest, "invalid region")
+		return
+	}
+
 	query := `
 		SELECT source_id::text, ''::text, score, confidence, status,
 			observations_count, calculated_at, components
@@ -85,11 +108,16 @@ func (h ScoringHandler) list(w http.ResponseWriter, r *http.Request, configs boo
 			SELECT config_id::text, region, score, confidence, status,
 				observations_count, calculated_at, components
 			FROM config_scores
-			WHERE is_current AND probe_id IS NULL
-			ORDER BY (status='scored') DESC, score DESC NULLS LAST, confidence DESC, config_id
+			WHERE is_current AND probe_id IS NULL AND ($3 = '' OR region=$3)
+			ORDER BY (status='scored') DESC, score DESC NULLS LAST, confidence DESC, region, config_id
 			LIMIT $1 OFFSET $2`
 	}
-	rows, err := h.DB.Query(r.Context(), query, limit, offset)
+	var rows pgx.Rows
+	if configs {
+		rows, err = h.DB.Query(r.Context(), query, limit, offset, region)
+	} else {
+		rows, err = h.DB.Query(r.Context(), query, limit, offset)
+	}
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "scores unavailable")
 		return

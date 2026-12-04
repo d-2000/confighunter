@@ -97,8 +97,12 @@
 - [x] PostgreSQL integration coverage for regional score isolation, API region filtering, insufficient-data fallback, migration region validation, and retained score history.
 
 ## P6 — Probe and publishing
-- [ ] Outbound-only authenticated Iran probe agent.
-- [ ] Typed bounded jobs; no remote shell.
+- [x] Administrator-managed probe enrollment, one-time bearer credentials, revocation, and heartbeat.
+- [x] Authenticated probe-only job claim with short lease and typed TCP-result submission.
+- [ ] Outbound-only probe agent runtime, credential-file loading, bounded TCP executor, and graceful shutdown.
+- [ ] Typed admin task producer with server-side config decryption, endpoint safety checks, and per-probe job assignment.
+- [ ] Integration/security tests for concurrent claim, lease expiry/replay, credential rotation, and regional result attribution.
+- [ ] Operational verification that an Iran probe is physically/network located in Iran before treating its region as trusted.
 - [ ] Private API and curated public publication profiles.
 
 ## P7 — Dashboard and pwbench integration

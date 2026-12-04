@@ -66,7 +66,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		}
 		outcome, code := classifyJobError(jobErr)
 		if jobErr != nil {
-			w.logger.Error("collector job failed", "job_id", job.ID, "error_code", code, "outcome", outcome)
+			w.logger.Error("worker job failed", "job_id", job.ID, "error_code", code, "outcome", outcome)
 		}
 		completeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		completeErr := w.queue.Complete(completeCtx, job, outcome, code, time.Since(started))

@@ -112,7 +112,7 @@ func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if _, err := p.db.Exec(ctx, "UPDATE test_runs SET status='running' WHERE id=$1::uuid AND status='queued'", testRunID); err != nil {
+	if _, err := p.db.Exec(ctx, "UPDATE test_runs SET status='running', started_at=COALESCE(started_at,now()) WHERE id=$1::uuid AND status='queued'", testRunID); err != nil {
 		return fmt.Errorf("pipeline: start benchmark run: %w", err)
 	}
 	resultStatus := "success"

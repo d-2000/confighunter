@@ -7,7 +7,7 @@ This phase adds an administrator-triggered quick benchmark that measures only TC
 - Reject the destination if any returned address is not globally routable according to the existing conservative netpolicy policy.
 - Pin the TCP connection to the selected resolved IP to avoid a second DNS lookup/rebinding between validation and connect.
 - Record connect latency in milliseconds, or a coarse error code: dns_failed, destination_rejected, tcp_timeout, tcp_connect_failed, endpoint_invalid.
-- Store the run and result in test_runs / test_results; region is external and engine is tcp-connect-v1.
+- Store the run and result in test_runs / test_results; region is external and engine is tcp-connect-v1. The actual started_at timestamp is set when the worker begins the measurement.
 
 ## Explicit limitations
 - No Xray or sing-box process is launched.

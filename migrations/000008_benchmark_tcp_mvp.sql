@@ -1,5 +1,6 @@
 -- First benchmark phase: bounded public TCP reachability only.
 ALTER TABLE test_runs ALTER COLUMN probe_id DROP NOT NULL;
+ALTER TABLE test_runs ALTER COLUMN started_at DROP NOT NULL;
 ALTER TABLE test_runs ADD COLUMN region TEXT NOT NULL DEFAULT 'external';
 ALTER TABLE test_runs ADD CONSTRAINT test_runs_region_length CHECK (length(region) BETWEEN 1 AND 32);
 ALTER TABLE test_runs ADD CONSTRAINT test_runs_status_valid CHECK (status IN ('queued','running','succeeded','failed','cancelled')) NOT VALID;

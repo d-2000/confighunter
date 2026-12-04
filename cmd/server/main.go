@@ -14,6 +14,7 @@ import (
 	"github.com/d-2000/confighunter/internal/auth"
 	"github.com/d-2000/confighunter/internal/config"
 	"github.com/d-2000/confighunter/internal/configmanager"
+	"github.com/d-2000/confighunter/internal/discovery"
 	"github.com/d-2000/confighunter/internal/logging"
 	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/d-2000/confighunter/internal/storage"
@@ -63,8 +64,17 @@ func main() {
 			log.Error("initialize config manager", "error", err)
 			os.Exit(1)
 		}
+		sourceManager, err := discovery.NewAdminSourceManager(db,
+			discovery.NewGitHubProvider(),
+			discovery.NewWebProvider(),
+		)
+		if err != nil {
+			log.Error("initialize source manager", "error", err)
+			os.Exit(1)
+		}
 		adminMux := http.NewServeMux()
 		(api.ConfigHandler{Manager: configManager}).Register(adminMux)
+		(api.SourceHandler{Manager: sourceManager}).Register(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",
 		}).Wrap(adminMux))

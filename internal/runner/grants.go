@@ -80,7 +80,9 @@ func (c *GrantCoordinator) Run(ctx context.Context, plan Plan) (result Result, r
 	// A malformed response may still represent a live grant. Attempt cleanup
 	// before returning, without ever exposing the returned token.
 	decoded, decodeErr := base64.RawURLEncoding.DecodeString(grant.Token)
-	if decodeErr != nil || len(decoded) != 32 || !grant.ExpiresAt.After(c.now()) {
+	validToken := decodeErr == nil && len(decoded) == 32
+	clear(decoded)
+	if !validToken || !grant.ExpiresAt.After(c.now()) {
 		_ = c.revoke(grant.Token)
 		return Result{ErrorCode: "grant_response_invalid"}, ErrGrantIssueFailed
 	}

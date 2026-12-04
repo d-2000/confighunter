@@ -50,7 +50,9 @@ func VerifyPassword(encoded, password string) (bool, error) {
 		return false, ErrInvalidPasswordHash
 	}
 	memory64, err := strconv.ParseUint(strings.TrimPrefix(params[0], "m="), 10, 32)
-	if err != nil { return false, ErrInvalidPasswordHash }
+	if err != nil {
+		return false, ErrInvalidPasswordHash
+	}
 	iterations64, err := strconv.ParseUint(strings.TrimPrefix(params[1], "t="), 10, 32)
 	if err != nil { return false, ErrInvalidPasswordHash }
 	parallelism64, err := strconv.ParseUint(strings.TrimPrefix(params[2], "p="), 10, 8)

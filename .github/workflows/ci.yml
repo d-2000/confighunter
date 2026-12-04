@@ -93,7 +93,12 @@ jobs:
             .services["egress-gateway"].environment.EGRESS_CONTROL_ADDR == "172.30.0.2:8091" and
             .services["egress-gateway"].environment.EGRESS_DATA_ADDR == "172.31.0.2:8092" and
             .services.worker.networks.egress_control != null and
+            .services.worker.networks.runner_control != null and
             .services.worker.networks.egress_data == null and
+            .services.worker.environment.RUNNER_CONTROL_ENABLED == "false" and
+            .services.worker.environment.RUNNER_CONTROL_ENDPOINT == "http://172.32.0.2:8093" and
+            .services.worker.environment.EGRESS_CONTROL_ENDPOINT == "http://172.30.0.2:8091" and
+            ([.services.worker.volumes[] | select(contains("egress-hmac.key"))] | length) == 1 and
             .services.runner.environment.RUNNER_ADDR == "172.32.0.2:8093" and
             .services.runner.networks.runner_control.ipv4_address == "172.32.0.2" and
             .services.runner.networks.egress_data.ipv4_address == "172.31.0.3" and

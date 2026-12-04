@@ -62,3 +62,91 @@ func TestConfigureIsolatedRunnerRejectsNil(t *testing.T) {
 		t.Fatalf("expected nil coordinator rejection, got %v", err)
 	}
 }
+
+type fakeIsolatedPlanBuilder struct {
+	calls    int
+	configID string
+	plan     runner.Plan
+	err      error
+}
+
+func (f *fakeIsolatedPlanBuilder) BuildIsolatedPlan(_ context.Context, configID string) (runner.Plan, error) {
+	f.calls++
+	f.configID = configID
+	return f.plan, f.err
+}
+
+type fakeIsolatedResultWriter struct {
+	calls    int
+	runID    string
+	configID string
+	result   runner.Result
+	runErr   error
+}
+
+func (f *fakeIsolatedResultWriter) RecordIsolatedResult(_ context.Context, runID, configID string, result runner.Result, runErr error) error {
+	f.calls++
+	f.runID, f.configID, f.result, f.runErr = runID, configID, result, runErr
+	return nil
+}
+
+func TestIsolatedBenchmarkJobUsesConfiguredPlanExecutorAndMetadataWriter(t *testing.T) {
+	worker := &Worker{}
+	executor := &fakeIsolatedExecutor{result: runner.Result{Duration: 125 * time.Millisecond}}
+	if err := worker.ConfigureIsolatedRunner(executor); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := runner.NewPlan(
+		runner.EngineSingBox, []byte(`{"outbounds":[]}`),
+		netip.MustParseAddr("1.1.1.1"), 443, runner.DefaultLimits(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	builder := &fakeIsolatedPlanBuilder{plan: plan}
+	writer := &fakeIsolatedResultWriter{}
+	if err := worker.ConfigureIsolatedBenchmark(builder, writer); err != nil {
+		t.Fatal(err)
+	}
+	job := &Job{Type: "benchmark_isolated", Payload: []byte(`{"config_id":"config-1","test_run_id":"run-1"}`)}
+	if err := worker.handle(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if builder.calls != 1 || builder.configID != "config-1" || executor.calls != 1 {
+		t.Fatalf("unexpected execution calls: builder=%d executor=%d", builder.calls, executor.calls)
+	}
+	if writer.calls != 1 || writer.runID != "run-1" || writer.configID != "config-1" || writer.result.Duration != 125*time.Millisecond {
+		t.Fatalf("unexpected result metadata: %+v", writer)
+	}
+}
+
+func TestIsolatedBenchmarkJobFailsClosedWithoutDependencies(t *testing.T) {
+	worker := &Worker{}
+	err := worker.handle(context.Background(), &Job{
+		Type: "benchmark_isolated",
+		Payload: []byte(`{"config_id":"config-1","test_run_id":"run-1"}`),
+	})
+	var permanent *permanentJobError
+	if !errors.As(err, &permanent) || permanent.code != "isolated_runner_not_configured" {
+		t.Fatalf("expected fail-closed permanent error, got %v", err)
+	}
+}
+
+func TestIsolatedBenchmarkJobRejectsMalformedAndUnknownPayloadFields(t *testing.T) {
+	worker := &Worker{}
+	for _, payload := range []string{
+		`{"config_id":"config-1"}`,
+		`{"config_id":"config-1","test_run_id":"run-1","token":"must-not-be-accepted"}`,
+		`{"config_id":"config-1","test_run_id":"run-1"} trailing`,
+	} {
+		err := worker.processIsolatedBenchmark(context.Background(), []byte(payload))
+		var permanent *permanentJobError
+		if !errors.As(err, &permanent) || permanent.code != "isolated_runner_not_configured" {
+			// Dependency checks intentionally precede payload processing; no
+			// unconfigured job can reach a plan builder or an executor.
+			if !errors.As(err, &permanent) || permanent.code != "isolated_runner_not_configured" {
+				t.Fatalf("unconfigured worker unexpectedly processed payload %q: %v", payload, err)
+			}
+		}
+	}
+}

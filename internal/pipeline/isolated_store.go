@@ -151,7 +151,7 @@ func buildIsolatedEngineConfig(protocol string, raw []byte) (runner.Engine, []by
 		outbound["proxySettings"] = map[string]any{"tag":"confighunter-egress"}
 		config := map[string]any{
 			"log": map[string]any{"loglevel":"error"},
-			"inbounds": []any{map[string]any{"listen":"127.0.0.1","port":2080,"protocol":"socks","settings":map[string]any{"auth":"noauth","udp":false}}},
+			"inbounds": []any{map[string]any{"tag":"confighunter-in","listen":"127.0.0.1","port":2080,"protocol":"socks","settings":map[string]any{"auth":"noauth","udp":false}}},
 			"outbounds": []any{
 				outbound,
 				map[string]any{"tag":"confighunter-egress","protocol":"socks","settings":map[string]any{"servers":[]any{map[string]any{"address":"127.0.0.1","port":10808}}}},
@@ -183,7 +183,7 @@ func validSingBoxOutbound(protocol string, fields map[string]any, kind string) b
 
 func validXrayOutbound(protocol string, fields map[string]any) bool {
 	for key := range fields {
-		if key != "protocol" && key != "settings" && key != "mux" && key != "tag" { return false }
+		if key != "protocol" && key != "settings" && key != "tag" { return false }
 	}
 	name, _ := fields["protocol"].(string)
 	if name == "shadowsocks" { name = "ss" }

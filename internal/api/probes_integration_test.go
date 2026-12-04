@@ -96,7 +96,10 @@ func TestProbeAuthenticatedClaimAndResultLifecycle(t *testing.T) {
 	if err := db.QueryRow(ctx, "SELECT status FROM jobs WHERE id=$1::uuid", jobID).Scan(&jobStatus); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(ctx, "SELECT status,region,last_seen_at FROM test_runs WHERE id=$1::uuid", runID).Scan(&runStatus, &region, &lastSeen); err != nil {
+	if err := db.QueryRow(ctx, "SELECT status,region FROM test_runs WHERE id=$1::uuid", runID).Scan(&runStatus, &region); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, "SELECT last_seen_at FROM probes WHERE id=$1::uuid", probeID).Scan(&lastSeen); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(ctx, "SELECT count(*) FROM test_results WHERE run_id=$1::uuid AND config_id=$2::uuid AND stage='tcp_connect' AND status='success'", runID, configID).Scan(&resultCount); err != nil {

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"strings"
 )
 
 // NewOpaqueToken returns a 256-bit URL-safe bearer token and its SHA-256 digest.
@@ -34,11 +35,10 @@ func NewRecoveryCodes() ([]string, [][]byte, error) {
 		if _, err := rand.Read(value); err != nil {
 			return nil, nil, fmt.Errorf("auth: generate recovery code: %w", err)
 		}
-		code := stringsUpperHex(value)
+		code := strings.ToUpper(hex.EncodeToString(value))
 		codes = append(codes, code[:5]+"-"+code[5:10]+"-"+code[10:15]+"-"+code[15:])
 		hashes = append(hashes, HashRecoveryCode(code))
 	}
 	return codes, hashes, nil
 }
 
-func stringsUpperHex(value []byte) string { return hex.EncodeToString(value) }

@@ -61,7 +61,7 @@ func (p TCPProbe) MeasureRepeated(ctx context.Context, host string, port, attemp
 
 func summarizeTCPMeasurements(samples []time.Duration, attempts int, lastError string) TCPSeriesResult {
 	result := TCPSeriesResult{
-		SampleCount: attempts,
+		SampleCount:  attempts,
 		SuccessCount: len(samples),
 	}
 	if attempts > 0 {

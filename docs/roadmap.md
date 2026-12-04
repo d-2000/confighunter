@@ -17,8 +17,9 @@
 - [x] GitHub file-URL provider; GitHub blob links are normalized to raw content URLs.
 - [x] Web URL-list provider and read-only bulk preview with database duplicate detection.
 - [x] Atomic bulk source registration; registration does not automatically enqueue collection.
-- [ ] GitHub API-based repository search and automated feed discovery.
-- [ ] Telegram allowlisted channel ingestion; automated public-channel discovery remains blocked on a supported access-method decision.
+- [x] Bounded GitHub API repository/tree search; candidate files are still fetched only by the guarded Collector.
+- [ ] Telegram Bot API ingestion from explicitly allowlisted channels where the bot is a member.
+- [ ] Optional MTProto/TDLib adapter for public channel history using a dedicated service account, subject to explicit approval.
 
 ## P3 — Parsing and deduplication
 - [x] URI-line parsing for the currently supported schemes.

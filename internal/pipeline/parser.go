@@ -60,6 +60,16 @@ func parseConfigBatch(body []byte, depth int) (ParseReport, error) {
 	if len(body) > maxConfigBody {
 		return ParseReport{}, errors.New("pipeline: source body exceeds limit")
 	}
+	// Decode a whole-body subscription before scanning lines: encoded feeds can
+	// be much longer than the per-config line limit.
+	if depth == 0 && !bytes.Contains(body, []byte("://")) {
+		if decoded, ok := decodeSubscriptionBody(body); ok && !bytes.Equal(decoded, body) {
+			nested, err := parseConfigBatch(decoded, depth+1)
+			if err == nil && nested.Accepted > 0 {
+				return nested, nil
+			}
+		}
+	}
 	scanner := bufio.NewScanner(bytes.NewReader(body))
 	scanner.Buffer(make([]byte, 4096), maxConfigLine)
 	seen := make(map[string]struct{})
@@ -72,10 +82,6 @@ func parseConfigBatch(body []byte, depth int) (ParseReport, error) {
 			continue
 		}
 		result.TotalLines++
-		if len(line) > maxConfigLine {
-			result.Rejected++
-			continue
-		}
 		cfg, ok := parseConfigLine(line)
 		if !ok {
 			result.Rejected++
@@ -98,19 +104,10 @@ func parseConfigBatch(body []byte, depth int) (ParseReport, error) {
 		return ParseReport{}, fmt.Errorf("pipeline: scan source: %w", err)
 	}
 	result.Accepted = len(result.Configs)
-	if result.Accepted > 0 {
-		return result, nil
+	if result.Accepted == 0 {
+		return result, errors.New("pipeline: no supported valid configs found")
 	}
-	if depth == 0 {
-		decoded, ok := decodeSubscriptionBody(body)
-		if ok && !bytes.Equal(decoded, body) {
-			nested, err := parseConfigBatch(decoded, depth+1)
-			if err == nil && nested.Accepted > 0 {
-				return nested, nil
-			}
-		}
-	}
-	return result, errors.New("pipeline: no supported valid configs found")
+	return result, nil
 }
 
 func decodeSubscriptionBody(body []byte) ([]byte, bool) {
@@ -183,6 +180,10 @@ func parseVMessJSON(encoded string) (ParsedConfig, bool) {
 	decoder.UseNumber()
 	var fields map[string]any
 	if err := decoder.Decode(&fields); err != nil || len(fields) == 0 {
+		return ParsedConfig{}, false
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); err != io.EOF {
 		return ParsedConfig{}, false
 	}
 	address, _ := fields["add"].(string)

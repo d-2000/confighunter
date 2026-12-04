@@ -40,7 +40,7 @@ func TestSourceHandlerUnavailableWithoutManager(t *testing.T) {
 func TestSourceHandlerPersistenceErrorsAreServerErrors(t *testing.T) {
 	handler := SourceHandler{}
 	rec := httptest.NewRecorder()
-	handler.writeBatchError(rec, errors.Join(discovery.ErrSourcePersistence, errors.New("database detail")) )
+	handler.writeBatchError(rec, errors.Join(discovery.ErrSourcePersistence, errors.New("database detail")))
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
 	}

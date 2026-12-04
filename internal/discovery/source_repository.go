@@ -11,13 +11,13 @@ import (
 )
 
 type Source struct {
-	ID           string
-	Type         SourceType
-	URL          string
-	Name         string
-	Description  string
-	Status       string
-	DiscoveredBy string
+	ID string `json:"id"`
+	Type SourceType `json:"type"`
+	URL string `json:"url"`
+	Name string `json:"name"`
+	Description string `json:"description"`
+	Status string `json:"status"`
+	DiscoveredBy string `json:"discovered_by"`
 	PollingIntervalSeconds int `json:"polling_interval_seconds"`
 }
 

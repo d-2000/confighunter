@@ -13,6 +13,7 @@ import (
 	"github.com/d-2000/confighunter/internal/collector"
 	"github.com/d-2000/confighunter/internal/migrate"
 	"github.com/d-2000/confighunter/internal/storage"
+	"github.com/d-2000/confighunter/internal/runner"
 	"github.com/d-2000/confighunter/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"

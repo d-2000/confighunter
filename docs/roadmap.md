@@ -66,7 +66,8 @@
 ## P4 — Controlled testing
 - [x] Quick TCP-connect benchmark MVP with DNS/IP safety policy, bounded timeout, encrypted config retrieval, durable queue integration, and metadata-only result storage.
 - [ ] Standard/deep profiles, proxy protocol handshake, repeated reliability, jitter, and throughput measurements.
-- [ ] Sandboxed Xray and sing-box runners; isolation design and executable contract are the next controlled-testing stage.
+- [x] Define a typed, bounded, fail-closed Xray/sing-box execution contract with no host-process fallback.
+- [ ] Implement the egress gateway, isolated runner service, engine config translation, and rootless-network non-bypass tests.
 - [x] Basic TCP endpoint reachability and latency measurement from the external control-plane worker.
 - [x] Admin Config Manager controls to enqueue quick TCP tests and inspect metadata-only results.
 - [ ] Controlled HTTP connectivity through proxy, reliability, and bounded throughput tests.

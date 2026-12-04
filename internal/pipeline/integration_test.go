@@ -621,14 +621,14 @@ func TestIsolatedBenchmarkStorePersistsMetadataAndGuardsTerminalRuns(t *testing.
 	}
 	var runStatus, resultStatus, stage string
 	var count int
-	var latency float64
+	var duration int64
 	if err := db.QueryRow(ctx, "SELECT status FROM test_runs WHERE id=$1::uuid", runID).Scan(&runStatus); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(ctx, "SELECT count(*),max(stage),max(status),max(latency_ms) FROM test_results WHERE run_id=$1::uuid", runID).Scan(&count, &stage, &resultStatus, &latency); err != nil {
+	if err := db.QueryRow(ctx, "SELECT count(*),max(stage),max(status),max(execution_duration_ms) FROM test_results WHERE run_id=$1::uuid", runID).Scan(&count, &stage, &resultStatus, &duration); err != nil {
 		t.Fatal(err)
 	}
-	if runStatus != "succeeded" || count != 1 || stage != "isolated_proxy" || resultStatus != "success" || latency != 250 {
-		t.Fatalf("persisted isolated result = run:%s count:%d stage:%s status:%s latency:%v", runStatus, count, stage, resultStatus, latency)
+	if runStatus != "succeeded" || count != 1 || stage != "isolated_proxy" || resultStatus != "success" || duration != 250 {
+		t.Fatalf("persisted isolated result = run:%s count:%d stage:%s status:%s latency:%v", runStatus, count, stage, resultStatus, duration)
 	}
 }

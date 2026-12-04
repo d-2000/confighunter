@@ -30,13 +30,13 @@ type ConfigScore struct {
 }
 
 type SourceScore struct {
-	SourceID      string         `json:"source_id"`
-	Score         *float64       `json:"score"`
-	Confidence    float64        `json:"confidence"`
-	Status        string         `json:"status"`
-	Observations  int            `json:"observations"`
-	CalculatedAt  time.Time      `json:"calculated_at"`
-	Components    map[string]any `json:"components"`
+	SourceID     string         `json:"source_id"`
+	Score        *float64       `json:"score"`
+	Confidence   float64        `json:"confidence"`
+	Status       string         `json:"status"`
+	Observations int            `json:"observations"`
+	CalculatedAt time.Time      `json:"calculated_at"`
+	Components   map[string]any `json:"components"`
 }
 
 type ConfigInput struct {

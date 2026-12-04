@@ -101,6 +101,21 @@ func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID
 	if err != nil {
 		return fmt.Errorf("pipeline: load benchmark config: %w", err)
 	}
+	var profile string
+	err = p.db.QueryRow(ctx, "SELECT profile FROM test_runs WHERE id=$1::uuid AND config_id=$2::uuid", testRunID, configID).Scan(&profile)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return permanentJobFailure("benchmark_run_not_found", errors.New("pipeline: benchmark run not found"))
+	}
+	if err != nil {
+		return fmt.Errorf("pipeline: load benchmark profile: %w", err)
+	}
+	attempts, interval, validProfile := benchmarkProfileSettings(profile)
+	if !validProfile {
+		if failErr := p.failBenchmarkRun(ctx, testRunID, configID, "benchmark_profile_invalid"); failErr != nil {
+			return fmt.Errorf("pipeline: mark invalid-profile benchmark failed: %w", failErr)
+		}
+		return permanentJobFailure("benchmark_profile_invalid", errors.New("pipeline: unsupported benchmark profile"))
+	}
 	if _, err := p.db.Exec(ctx, "UPDATE test_runs SET status='running', started_at=COALESCE(started_at,now()) WHERE id=$1::uuid AND status='queued'", testRunID); err != nil {
 		return fmt.Errorf("pipeline: start benchmark run: %w", err)
 	}
@@ -118,16 +133,19 @@ func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID
 		}
 		return permanentJobFailure("benchmark_endpoint_invalid", err)
 	}
-	latency, errorCode := (TCPProbe{}).Measure(ctx, host, port)
+	series := (TCPProbe{}).MeasureRepeated(ctx, host, port, attempts, interval)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	resultStatus := "success"
-	var latencyValue any
-	if errorCode != "" {
+	if series.SuccessCount == 0 {
 		resultStatus = "failed"
-	} else {
-		latencyValue = float64(latency.Microseconds()) / 1000
+	} else if series.SuccessCount < series.SampleCount {
+		resultStatus = "partial"
+	}
+	var latencyValue any
+	if series.SuccessCount > 0 {
+		latencyValue = float64(series.Latency.Microseconds()) / 1000
 	}
 	tx, err := p.db.Begin(ctx)
 	if err != nil {
@@ -135,9 +153,10 @@ func (p *Processor) ProcessTCPBenchmark(ctx context.Context, testRunID, configID
 	}
 	defer tx.Rollback(ctx)
 	_, err = tx.Exec(ctx, `
-		INSERT INTO test_results(run_id,config_id,stage,status,latency_ms,error_code)
-		VALUES($1::uuid,$2::uuid,'tcp_connect',$3,$4,NULLIF($5,''))`,
-		testRunID, configID, resultStatus, latencyValue, errorCode)
+		INSERT INTO test_results(run_id,config_id,stage,status,latency_ms,jitter_ms,sample_count,success_count,reliability_pct,error_code)
+		VALUES($1::uuid,$2::uuid,'tcp_connect',$3,$4,$5,$6,$7,$8,NULLIF($9,''))`,
+		testRunID, configID, resultStatus, latencyValue,
+		float64(series.Jitter.Microseconds())/1000, series.SampleCount, series.SuccessCount, series.Reliability, series.ErrorCode)
 	if err != nil {
 		return fmt.Errorf("pipeline: persist benchmark result: %w", err)
 	}

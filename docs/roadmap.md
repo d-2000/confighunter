@@ -65,7 +65,8 @@
 
 ## P4 — Controlled testing
 - [x] Quick TCP-connect benchmark MVP with DNS/IP safety policy, bounded timeout, encrypted config retrieval, durable queue integration, and metadata-only result storage.
-- [ ] Standard/deep profiles, proxy protocol handshake, repeated reliability, jitter, and throughput measurements.
+- [x] Profile-based repeated TCP-connect samples (quick/standard/deep) with median latency, consecutive-success jitter, and sample reliability; these remain TCP-only measurements.
+- [ ] Proxy protocol handshake and bounded throughput measurements; standard/deep profiles must not be described as full proxy benchmarks until these stages exist.
 - [x] Define a typed, bounded, fail-closed Xray/sing-box execution contract with no host-process fallback.
 - [x] Implement the in-memory egress grant registry and TCP CONNECT relay core with pinned target, revocation, and resource ceilings.
 - [x] Add HMAC-authenticated grant issuance, replay protection, explicit private-listener bind validation, separate grant-control / CONNECT data-plane handlers, and a bounded typed HMAC client.

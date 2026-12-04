@@ -117,7 +117,6 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 	defer clear(spec.ConfigJSON)
 
 	var handle SandboxHandle
-	created := false
 	cleanupRequired := false
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -128,8 +127,8 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 		if cleanupRequired {
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), sandboxCleanupTimeout)
 			defer cancel()
-			terminateErr := b.runtime.Terminate(cleanupCtx, handle)
-			removeErr := b.runtime.Remove(cleanupCtx, handle)
+			terminateErr := safeTerminate(b.runtime, cleanupCtx, handle)
+			removeErr := safeRemove(b.runtime, cleanupCtx, handle)
 			if terminateErr != nil || removeErr != nil {
 				b.state = BrokerUnhealthy
 				result = Result{ErrorCode: "sandbox_cleanup_failed"}
@@ -144,21 +143,22 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 
 	var createErr error
 	handle, createErr = b.runtime.Create(ctx, spec)
+	validHandle := sandboxIDPattern.MatchString(handle.ID) && len(handle.ID) <= maxSandboxIDLength
 	if createErr != nil {
-		// A failed create may have left resources behind. With no trustworthy
-		// handle, the broker cannot prove cleanup, so it must latch unhealthy.
-		b.state = BrokerUnhealthy
+		// If creation partially succeeded, a valid handle lets us attempt
+		// termination/removal. Otherwise orphan cleanup cannot be verified.
+		if validHandle {
+			cleanupRequired = true
+		} else {
+			b.state = BrokerUnhealthy
+		}
 		return Result{ErrorCode: "sandbox_create_failed"}, ErrSandboxCreate
 	}
-	created = true
-	if !sandboxIDPattern.MatchString(handle.ID) || len(handle.ID) > maxSandboxIDLength {
+	if !validHandle {
 		b.state = BrokerUnhealthy
 		return Result{ErrorCode: "sandbox_handle_invalid"}, ErrSandboxCreate
 	}
 	cleanupRequired = true
-	if !created {
-		return Result{ErrorCode: "sandbox_create_failed"}, ErrSandboxCreate
-	}
 
 	outcome, waitErr := b.runtime.Wait(ctx, handle)
 	if waitErr != nil {
@@ -184,4 +184,25 @@ func validBrokerGrant(token string) bool {
 // String intentionally omits the runtime handle, grant and config.
 func (s SandboxSpec) String() string {
 	return fmt.Sprintf("sandbox-spec{engine:%s,target:%s:%d}", s.Engine, s.TargetIP, s.TargetPort)
+}
+
+
+// Runtime cleanup is isolated from panics so one broken cleanup method does
+// not prevent the broker from attempting the other cleanup operation.
+func safeTerminate(runtime SandboxRuntime, ctx context.Context, handle SandboxHandle) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = ErrSandboxCleanup
+		}
+	}()
+	return runtime.Terminate(ctx, handle)
+}
+
+func safeRemove(runtime SandboxRuntime, ctx context.Context, handle SandboxHandle) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = ErrSandboxCleanup
+		}
+	}()
+	return runtime.Remove(ctx, handle)
 }

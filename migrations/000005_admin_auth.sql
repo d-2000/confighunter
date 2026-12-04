@@ -9,6 +9,7 @@ CREATE TABLE admin_users (
     totp_key_id TEXT NOT NULL,
     bootstrap_token_hash BYTEA UNIQUE CHECK (bootstrap_token_hash IS NULL OR octet_length(bootstrap_token_hash) = 32),
     totp_enabled_at TIMESTAMPTZ,
+    totp_last_used_step BIGINT NOT NULL DEFAULT -1 CHECK (totp_last_used_step >= -1),
     disabled_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),

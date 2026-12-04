@@ -88,7 +88,7 @@ func (h BenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = tx.QueryRow(r.Context(), `INSERT INTO test_runs(config_id,probe_id,profile,engine,started_at,status,region)
-		VALUES($1::uuid,NULL,'quick','tcp-connect-v1',NULL,'queued','external') RETURNING id::text`).Scan(&runID)
+		VALUES($1::uuid,NULL,'quick','tcp-connect-v1',NULL,'queued','external') RETURNING id::text`, configID).Scan(&runID)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark run could not be created")
 		return

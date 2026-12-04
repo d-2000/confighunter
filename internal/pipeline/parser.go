@@ -20,7 +20,7 @@ const (
 	maxConfigItems          = 1000
 	maxConfigLine           = 16 << 10
 	maxConfigBody           = 2 << 20
-	CanonicalizationVersion = 1
+	CanonicalizationVersion = 2
 )
 
 var supportedSchemes = map[string]bool{
@@ -60,6 +60,9 @@ func parseConfigBatch(body []byte, depth int) (ParseReport, error) {
 	}
 	if len(body) > maxConfigBody {
 		return ParseReport{}, errors.New("pipeline: source body exceeds limit")
+	}
+	if report, recognized, err := parseSingBoxJSON(body); recognized {
+		return report, err
 	}
 	// Decode a whole-body subscription before scanning lines: encoded feeds can
 	// be much longer than the per-config line limit.
@@ -143,6 +146,11 @@ func parseConfigLine(line string) (ParsedConfig, bool) {
 			return cfg, true
 		}
 	}
+	if protocol == "ss" {
+		if cfg, ok := parseLegacyShadowsocks(line); ok {
+			return cfg, true
+		}
+	}
 	u, err := url.Parse(line)
 	if err != nil || u.Scheme == "" || u.Opaque != "" || u.User == nil && u.Hostname() == "" {
 		return ParsedConfig{}, false
@@ -197,9 +205,11 @@ func parseVMessJSON(encoded string) (ParsedConfig, bool) {
 		port = value.String()
 	}
 	n, err := strconv.Atoi(port)
-	if strings.TrimSpace(address) == "" || strings.TrimSpace(id) == "" || err != nil || n < 1 || n > 65535 {
+	if !validConfigHost(address) || strings.TrimSpace(id) == "" || err != nil || n < 1 || n > 65535 {
 		return ParsedConfig{}, false
 	}
+	fields["add"] = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(address), "."))
+	fields["port"] = json.Number(strconv.Itoa(n))
 	delete(fields, "ps")
 	delete(fields, "remark")
 	canonical, err := json.Marshal(fields)

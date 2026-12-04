@@ -25,7 +25,9 @@ func TestNormalizeCandidateRejectsUnsafeURLs(t *testing.T) {
 		"http://example.com/feed", "https://127.0.0.1/admin", "https://10.0.0.5/feed",
 		"https://100.64.0.1/feed", "https://169.254.169.254/latest/meta-data/",
 		"https://192.0.2.1/feed", "https://198.18.0.1/feed", "https://224.0.0.1/feed",
-		"https://user:pass@example.com/feed", "https://example.com:8443/feed",
+		"https://user:pass@example.com/feed", "https://example.com/feed?access_token=secret",
+		"https://example.com/feed?api-key=secret", "https://example.com/feed?auth_token=secret",
+		"https://example.com/feed?X-Amz-Signature=secret", "https://example.com:8443/feed",
 		"https://[fe80::1%25eth0]/feed", "https://[::1]/feed", "https://[fc00::1]/feed",
 		"https://[2001:db8::1]/feed", "https://[64:ff9b::c0a8:101]/feed",
 	}

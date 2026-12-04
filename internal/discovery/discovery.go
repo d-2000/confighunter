@@ -41,6 +41,7 @@ type Context struct {
 type Result struct {
 	Candidates []Candidate
 	Rejected   int
+	Duplicates int
 }
 
 // NormalizeCandidate validates and canonicalizes a discovered source URL.
@@ -65,6 +66,15 @@ func NormalizeCandidate(c Candidate) (Candidate, error) {
 	}
 	if u.User != nil {
 		return Candidate{}, fmt.Errorf("source URL must not contain user information")
+	}
+	for key := range u.Query() {
+		normalizedKey := strings.NewReplacer("-", "", "_", "").Replace(strings.ToLower(key))
+		switch normalizedKey {
+		case "token", "accesstoken", "authtoken", "apikey", "key", "password", "passwd",
+			"secret", "auth", "authorization", "clientsecret", "privatekey", "credential",
+			"signature", "sig", "xamzcredential", "xamzsignature", "xamzsecuritytoken":
+			return Candidate{}, fmt.Errorf("source URL must not contain credential query parameters")
+		}
 	}
 	if p := u.Port(); p != "" && p != "443" {
 		return Candidate{}, fmt.Errorf("non-standard source ports are not allowed")

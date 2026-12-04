@@ -13,7 +13,7 @@ The broker accepts only a validated `runner.Plan` and a short-lived grant token.
 A future runtime must implement only:
 
 - `Create(ctx, spec)`: create one fresh sandbox under a fixed, reviewed security profile. It must either be atomic or return a valid handle for every partially-created resource.
-- `Wait(ctx, handle)`: wait for completion and return bounded exit metadata only. Raw engine stdout/stderr and config must not be returned.
+- `Wait(ctx, handle)`: wait for completion and return bounded exit metadata only. It must return promptly when the context is cancelled so the broker can terminate the full process tree. Raw engine stdout/stderr and config must not be returned.
 - `Terminate(ctx, handle)`: stop the sandbox and every descendant.
 - `Remove(ctx, handle)`: remove the sandbox and its resources.
 

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/d-2000/confighunter/internal/adminui"
 	"github.com/d-2000/confighunter/internal/api"
 	"github.com/d-2000/confighunter/internal/auth"
 	"github.com/d-2000/confighunter/internal/config"
@@ -38,6 +39,7 @@ func main() {
 	defer db.Close()
 
 	mux := http.NewServeMux()
+	mux.Handle("/", adminui.Handler())
 	(api.HealthHandler{DB: db, Version: cfg.AppVersion}).Register(mux)
 	telegramHandler := api.TelegramHandler{DB: db, Secret: os.Getenv("TELEGRAM_WEBHOOK_SECRET")}
 	telegramHandler.RegisterPublic(mux)
@@ -76,6 +78,7 @@ func main() {
 		}
 		adminMux := http.NewServeMux()
 		(api.ConfigHandler{Manager: configManager}).Register(adminMux)
+		(api.JobHandler{DB: db}).Register(adminMux)
 		(api.SourceHandler{Manager: sourceManager}).Register(adminMux)
 		telegramHandler.Configs = configManager
 		telegramHandler.RegisterAdmin(adminMux)

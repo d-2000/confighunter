@@ -74,7 +74,7 @@ func main() {
 		}
 		adminMux := http.NewServeMux()
 		(api.ConfigHandler{Manager: configManager}).Register(adminMux)
-		(api.SourceHandler{Manager: sourceManager}).Register(adminMux)
+		(api.SourceHandler{Manager: sourceManager}).Register(adminMux)\n\t\ttelegramHandler.Configs = configManager\n\t\ttelegramHandler.RegisterAdmin(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",
 		}).Wrap(adminMux))

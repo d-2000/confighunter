@@ -2,7 +2,9 @@
 
 ## Current state
 
-The repository has a typed, bounded, fail-closed execution contract in `internal/runner` and a narrowly-scoped TCP CONNECT gateway core in `internal/egress`. The gateway issues short-lived high-entropy bearer grants, stores only token digests, pins each grant to one public IP literal and TCP port, enforces connection/byte/time ceilings, and supports revocation. It is not yet wired to a runner process or deployed as a network service.
+The repository has a typed, bounded, fail-closed execution contract in `internal/runner`, an in-memory egress grant registry and TCP CONNECT relay in `internal/egress`, and an HMAC-authenticated grant issuance HTTP API. The control API verifies a timestamped request signature over method, path, nonce, and exact body digest; rejects nonce replay; returns grants with `Cache-Control: no-store`; and can only be opened through the explicit-address `ListenPrivate` helper, which rejects wildcard, DNS, link-local, and public bind addresses.
+
+The gateway pins each grant to one public IP literal and TCP port, enforces connection/byte/time ceilings, and supports revocation. The API is not yet wired to the worker or a deployment topology.
 
 There is deliberately **no process launcher**. Constructing a runner without a concrete sandbox executor fails with `ErrSandboxUnavailable`; the worker must never fall back to `exec.Command` on the host. The current TCP benchmark remains the only executable benchmark.
 
@@ -13,8 +15,9 @@ There is deliberately **no process launcher**. Constructing a runner without a c
 3. The runner is a separate, non-root container/process with a read-only root filesystem, no Linux capabilities, no-new-privileges, seccomp, PID/user/mount namespaces, bounded memory/CPU/PIDs, and a short wall-clock deadline. Only a private per-run tmpfs may contain the generated config. It has no host bind mounts, no Docker socket, no database access, and no keyring.
 4. The runner has no general Internet route. It can reach only a narrowly-scoped egress gateway on a private internal network. Engine outbound is configured to a local SOCKS5-to-CONNECT adapter; direct egress and alternate DNS are blocked.
 5. The gateway accepts CONNECT only. A short-lived bearer grant authorizes exactly one pinned public IP literal and TCP port; DNS names are rejected at this boundary. The grant limits active connections, aggregate bytes, and wall-clock duration. Revocation and expiry reject new connections. The gateway does not expose a generic forward proxy.
-6. The gateway core uses an injectable dialer for deterministic tests. Production wiring must bind its listener only to the runner-private network and authenticate the runner-to-gateway channel. It must not be exposed on the public interface.
-7. Initial engine support is TCP-only. UDP, QUIC, WireGuard, arbitrary DNS, and proxy chaining remain rejected until a separately reviewed egress policy supports them.
+6. Grant issuance uses HMAC-SHA256 with a minimum 256-bit shared key, a 30-second timestamp window, a cryptographically random nonce, and a digest of the exact request body. Nonces are single-use and held in a bounded in-memory replay cache. The key must be shared only by the trusted worker and gateway; it is separate from the encryption keyring and must never be mounted into the runner.
+7. The HTTP control listener must be opened with `egress.ListenPrivate`, which accepts only explicit loopback or private/ULA IP literals. It rejects wildcard and public binds. Production wiring must still place the listener on a dedicated private network and keep it inaccessible from the public interface.
+8. The gateway core uses an injectable dialer for deterministic tests. Initial engine support is TCP-only. UDP, QUIC, WireGuard, arbitrary DNS, and proxy chaining remain rejected until a separately reviewed egress policy supports them.
 
 ## Rootless Docker constraint
 
@@ -43,12 +46,13 @@ The production host currently uses rootless Docker. Container flags alone are no
 
 1. [x] Define a typed, bounded, fail-closed execution contract with no host-process fallback.
 2. [x] Implement the in-memory grant registry and TCP CONNECT relay core with pinned target, revocation, and resource ceilings.
-3. [ ] Add authenticated worker-to-gateway grant delivery and a private-only gateway listener.
-4. [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
-5. [ ] Implement the runner service and process lifecycle supervisor.
-6. [ ] Build minimal Xray and sing-box configs from normalized protocol models.
-7. [ ] Add the dedicated sandbox image, resource limits, namespaces, seccomp, tmpfs, and process-tree cleanup.
-8. [ ] Prove egress non-bypass under the actual rootless Docker runtime.
-9. [ ] Add end-to-end adversarial tests before enabling any engine benchmark job.
+3. [x] Add HMAC-authenticated grant issuance, replay protection, and an explicit private-listener bind helper.
+4. [ ] Wire worker-to-gateway grant delivery and the gateway listener into a dedicated private deployment network.
+5. [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
+6. [ ] Implement runner service and process lifecycle supervisor.
+7. [ ] Build minimal Xray and sing-box configs from normalized protocol models.
+8. [ ] Add the dedicated sandbox image, resource limits, namespaces, seccomp, tmpfs, and process-tree cleanup.
+9. [ ] Prove egress non-bypass under the actual rootless Docker runtime.
+10. [ ] Add end-to-end adversarial tests before enabling any engine benchmark job.
 
 No production service, Docker topology, VPS, DNS, Cloudflare, or router has been changed by this work.

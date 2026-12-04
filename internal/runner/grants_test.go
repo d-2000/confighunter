@@ -160,3 +160,21 @@ func TestGrantCoordinatorCleansUpMalformedGrantReply(t *testing.T) {
 		t.Fatalf("error=%v revoke calls=%d executor calls=%d", err, issuer.revokeCalls, executor.calls)
 	}
 }
+
+func TestGrantCoordinatorRevokesWhenExecutorPanics(t *testing.T) {
+	issuer := &fakeGrantIssuer{issuedToken: validGrantToken()}
+	executor := grantExecutorFunc(func(context.Context, Plan, string) (Result, error) {
+		panic("panic included sensitive request data")
+	})
+	coordinator, err := NewGrantCoordinator(issuer, executor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := coordinator.Run(context.Background(), validPlan(t))
+	if !errors.Is(err, ErrGrantedExecutionFailed) || err.Error() == "panic included sensitive request data" {
+		t.Fatalf("result=%+v error=%v", result, err)
+	}
+	if result.ErrorCode != "sandbox_execution_failed" || issuer.revokeCalls != 1 {
+		t.Fatalf("result=%+v revoke calls=%d", result, issuer.revokeCalls)
+	}
+}

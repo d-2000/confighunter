@@ -50,7 +50,7 @@ func NewGrantCoordinator(issuer GrantIssuer, executor GrantExecutor) (*GrantCoor
 // Run issues one pinned-target grant, passes it directly to the isolated
 // executor, and revokes it regardless of execution outcome. The token is never
 // included in a Plan, job payload, result, or error.
-func (c *GrantCoordinator) Run(ctx context.Context, plan Plan) (Result, error) {
+func (c *GrantCoordinator) Run(ctx context.Context, plan Plan) (result Result, runErr error) {
 	if c == nil || c.issuer == nil || c.executor == nil {
 		return Result{ErrorCode: "grant_unavailable"}, ErrGrantUnavailable
 	}
@@ -86,19 +86,24 @@ func (c *GrantCoordinator) Run(ctx context.Context, plan Plan) (Result, error) {
 		return Result{ErrorCode: "grant_response_invalid"}, ErrGrantIssueFailed
 	}
 
-	result, executeErr := c.executor.ExecuteWithGrant(ctx, plan, grant.Token)
-	revokeErr := c.revoke(grant.Token)
+	// Cleanup is deferred so it also runs if an executor panics. Panic values
+	// are deliberately discarded because they may contain request credentials.
+	defer func() {
+		if recover() != nil {
+			result = Result{ErrorCode: "sandbox_execution_failed"}
+			runErr = ErrGrantedExecutionFailed
+		}
+		if revokeErr := c.revoke(grant.Token); revokeErr != nil {
+			result = Result{ErrorCode: "grant_cleanup_failed"}
+			runErr = errors.Join(runErr, ErrGrantRevocationFailed)
+		}
+	}()
+
+	executed, executeErr := c.executor.ExecuteWithGrant(ctx, plan, grant.Token)
 	if executeErr != nil {
-		result = Result{ErrorCode: "sandbox_execution_failed"}
-		executeErr = ErrGrantedExecutionFailed
+		return Result{ErrorCode: "sandbox_execution_failed"}, ErrGrantedExecutionFailed
 	}
-	if revokeErr != nil {
-		return Result{ErrorCode: "grant_cleanup_failed"}, errors.Join(executeErr, ErrGrantRevocationFailed)
-	}
-	if executeErr != nil {
-		return result, executeErr
-	}
-	return result, nil
+	return executed, nil
 }
 
 func (c *GrantCoordinator) revoke(token string) error {

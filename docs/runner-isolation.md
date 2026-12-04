@@ -6,7 +6,7 @@ The repository has a typed, bounded, fail-closed execution contract in `internal
 
 The `cmd/egress-gateway` runtime now opens separate control and data listeners. The control listener accepts only HMAC-authenticated grant issuance; the data listener accepts only bearer-protected CONNECT. Compose places these listeners on distinct internal networks: the worker joins only the control network, while a future runner will join only the data network. The gateway also joins the default network for outbound TCP dialing, but neither listener binds to its default-network address and no host port is published. Its 32-byte HMAC key is mounted read-only from a separate file, never from the encryption keyring.
 
-The worker-side `egress.Client` exists and is bounded, including HMAC-authenticated grant revocation at `POST /v1/grants/revoke`. Revocation removes the grant and immediately terminates any active CONNECT tunnel associated with it. The client is **not yet wired into benchmark jobs**. The runtime currently has no issued grants until a trusted client calls its control listener. No runner service is attached to the data network yet. Rootless Docker network enforcement has not been proven; engine execution remains disabled.
+The worker-side `egress.Client` exists and is bounded, including HMAC-authenticated grant revocation at `POST /v1/grants/revoke`. Revocation removes the grant and immediately terminates any active CONNECT tunnel associated with it. The runner package now includes a `GrantCoordinator` that issues one pinned-target grant, passes its bearer token directly to an injected executor, and revokes it on both success and failure using a fresh bounded cleanup context. The coordinator is covered by lifecycle tests, but it is **not yet wired into worker benchmark jobs** and no production executor is configured. The runtime currently has no issued grants until a trusted client calls its control listener. No runner service is attached to the data network yet. Rootless Docker network enforcement has not been proven; engine execution remains disabled.
 
 There is deliberately **no process launcher**. Constructing a runner without a concrete sandbox executor fails with `ErrSandboxUnavailable`; the worker must never fall back to `exec.Command` on the host. The current TCP benchmark remains the only executable benchmark.
 
@@ -50,7 +50,7 @@ The production host currently uses rootless Docker. Container flags alone are no
 2. [x] Implement the in-memory grant registry and TCP CONNECT relay core with pinned target, revocation, and resource ceilings.
 3. [x] Add HMAC-authenticated grant issuance and revocation, replay protection, an explicit private-listener bind helper, separate control-only/data-only HTTP handlers, and a bounded typed client. Revocation terminates active tunnels.
 4. [x] Add the gateway runtime with split private listeners, separate HMAC key file, and isolated Compose control/data networks.
-5. [ ] Wire the worker-side grant client into benchmark job lifecycle and pass only short-lived tokens to the isolated runner.
+5. [ ] Wire the grant coordinator into worker benchmark lifecycle and pass only short-lived tokens to the isolated runner. The coordinator primitive and cleanup tests exist; worker/job integration remains pending.
 6. [ ] Implement the SOCKS5 adapter inside the sandbox and prove direct-egress denial.
 7. [ ] Implement runner service and process lifecycle supervisor.
 8. [ ] Build minimal Xray and sing-box configs from normalized protocol models.

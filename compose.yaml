@@ -60,8 +60,8 @@ services:
     volumes:
       - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
     networks:
-      - default
-      - egress_control
+      default: {}
+      egress_control: {}
     depends_on:
       postgres:
         condition: service_healthy
@@ -77,7 +77,7 @@ services:
       EGRESS_DATA_ADDR: 172.31.0.2:8092
       EGRESS_HMAC_KEY_FILE: /run/secrets/egress-hmac.key
     volumes:
-      - ${EGRESS_HMAC_KEY_HOST_PATH:?Set EGRESS_HMAC_KEY_HOST_PATH}:/run/secrets/egress-hmac.key:ro
+      - ${EGRESS_HMAC_KEY_HOST_PATH:-/home/deploy/.config/confighunter/secrets/egress-hmac.key}:/run/secrets/egress-hmac.key:ro
     networks:
       default: {}
       egress_control:

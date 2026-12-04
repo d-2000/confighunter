@@ -30,7 +30,7 @@ sudo chown 165531:165531 /home/deploy/.config/confighunter/secrets/egress-hmac.k
 sudo chmod 0400 /home/deploy/.config/confighunter/secrets/egress-hmac.key
 ```
 
-Set `EGRESS_HMAC_KEY_HOST_PATH=/home/deploy/.config/confighunter/secrets/egress-hmac.key` in the server's private `.env`. Do not paste the key contents into a terminal command, chat, ticket, or log. Back it up only through a separately encrypted secret-backup process.
+The Compose file has this host path as a default, so existing Compose commands remain usable before the gateway is enabled. Set `EGRESS_HMAC_KEY_HOST_PATH` explicitly in the server's private `.env` if the key is stored elsewhere. The gateway service itself must not be started until the key file exists with the required ownership and permissions. Do not paste the key contents into a terminal command, chat, ticket, or log. Back it up only through a separately encrypted secret-backup process.
 
 At this stage only the gateway mounts this file. When worker grant delivery is implemented, the trusted worker will receive the same key through a read-only mount. The runner must never receive it.
 

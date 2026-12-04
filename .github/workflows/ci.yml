@@ -99,6 +99,9 @@ jobs:
             .networks.egress_control.internal == true and
             .networks.egress_data.internal == true
           ' >/dev/null
+          unset EGRESS_HMAC_KEY_HOST_PATH
+          docker compose config --quiet
+          export EGRESS_HMAC_KEY_HOST_PATH=/tmp/ci-egress-hmac.key
           docker compose up -d postgres
           bash ./ops/bootstrap-app-role.sh
           schema_acl="$(docker compose exec -T postgres psql -U confighunter -d confighunter -Atqc "SELECT pg_get_userbyid(nspowner) || ':' || has_schema_privilege('confighunter_app', oid, 'CREATE') FROM pg_namespace WHERE nspname = 'public'")"

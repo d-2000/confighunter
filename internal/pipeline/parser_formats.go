@@ -123,6 +123,7 @@ func parseXrayOutbound(fields map[string]any) (ParsedConfig, bool) {
 	if protocol != "vless" && protocol != "vmess" && protocol != "trojan" && protocol != "shadowsocks" {
 		return ParsedConfig{}, false
 	}
+	fields["protocol"] = protocol
 	settings, ok := fields["settings"].(map[string]any)
 	if !ok {
 		return ParsedConfig{}, false

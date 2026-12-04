@@ -3,7 +3,7 @@
 ## P0 — Foundation
 - [x] Repository structure, Go entry points, configuration, logging, PostgreSQL connection, health/readiness endpoints.
 - [x] Initial schema and security/development notes.
-- [ ] Verify clean build, tests, migration idempotency, and container build in CI for the current feature branch.
+- [x] Verify clean build, tests, migration idempotency, and container build in CI for the current feature branch.
 
 ## P1 — Domain model
 - [x] Initial source/config/version/probe/job schema and migration runner.

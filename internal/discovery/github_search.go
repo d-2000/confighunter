@@ -113,9 +113,20 @@ func (p *GitHubSearchProvider) DiscoverBatch(input Context) (Result, error) {
 	if len(search.Items) == 0 { return Result{}, nil }
 
 	result := Result{Candidates: make([]Candidate, 0)}
-	repository := search.Items[0]
-	if repository.Archived || repository.Fork || !validGitHubRepositoryName(repository.FullName) ||
-		repository.DefaultBranch == "" || len(repository.DefaultBranch) > 255 {
+	var repository *struct {
+		FullName string `json:"full_name"`
+		DefaultBranch string `json:"default_branch"`
+		Archived bool `json:"archived"`
+		Fork bool `json:"fork"`
+	}
+	for i := range search.Items {
+		item := &search.Items[i]
+		if !item.Archived && !item.Fork && validGitHubRepositoryName(item.FullName) && validGitHubRef(item.DefaultBranch) {
+			repository = item
+			break
+		}
+	}
+	if repository == nil {
 		result.Rejected++
 		return result, nil
 	}
@@ -186,6 +197,22 @@ func validGitHubRepositoryName(value string) bool {
 		for _, r := range part {
 			if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') &&
 				!(r >= '0' && r <= '9') && r != '-' && r != '_' && r != '.' { return false }
+		}
+	}
+	return true
+}
+
+func validGitHubRef(value string) bool {
+	if value == "" || len(value) > 255 || strings.HasPrefix(value, "/") ||
+		strings.HasSuffix(value, "/") || strings.Contains(value, "//") ||
+		strings.Contains(value, "..") || strings.Contains(value, "@{") ||
+		strings.HasSuffix(strings.ToLower(value), ".lock") ||
+		strings.ContainsAny(value, "\\\\~^:?*[") {
+		return false
+	}
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f {
+			return false
 		}
 	}
 	return true

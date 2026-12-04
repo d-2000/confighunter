@@ -34,7 +34,7 @@ func TestProbeAuthenticatedClaimAndResultLifecycle(t *testing.T) {
 		configID, probeID).Scan(&runID); err != nil {
 		t.Fatal(err)
 	}
-	payload, err := json.Marshal(probeTaskPayload{ConfigID: configID, TestRunID: runID})
+	payload, err := json.Marshal(probeTaskPayload{ConfigID: configID, TestRunID: runID, Host: "1.1.1.1", Port: 443})
 	if err != nil {
 		t.Fatal(err)
 	}

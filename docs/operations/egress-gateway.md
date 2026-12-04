@@ -32,14 +32,14 @@ sudo chown 165531:165531 /home/deploy/.config/confighunter/secrets/egress-hmac.k
 sudo chmod 0400 /home/deploy/.config/confighunter/secrets/egress-hmac.key
 ```
 
-The Compose file has this host path as a default, so existing Compose commands remain usable before the gateway is enabled. Set `EGRESS_HMAC_KEY_HOST_PATH` explicitly in the server's private `.env` if the key is stored elsewhere. The gateway service itself must not be started until the key file exists with the required ownership and permissions. Do not paste the key contents into a terminal command, chat, ticket, or log. Back it up only through a separately encrypted secret-backup process.
+The gateway Compose service has this host path as a default. Set `EGRESS_HMAC_KEY_HOST_PATH` explicitly in the server's private `.env` if the key is stored elsewhere. The gateway service itself must not be started until the key file exists with the required ownership and permissions. Do not paste the key contents into a terminal command, chat, ticket, or log. Back it up only through a separately encrypted secret-backup process.
 
-At this stage only the gateway mounts this file. When worker grant delivery is implemented, the trusted worker will receive the same key through a read-only mount. The runner must never receive it.
+By default only the gateway mounts this file. The worker does not receive the HMAC key in the base Compose configuration. To opt in to worker grant coordination, use the explicit `compose.runner.yaml` override (`docker compose -f compose.yaml -f compose.runner.yaml ...`); it enables `RUNNER_CONTROL_ENABLED=true` and mounts the key read-only into the trusted worker. Do not use that override until the key exists with the required ownership and permissions. The runner must never receive the key.
 
 ## Network behavior
 
 - `egress_control` and `egress_data` are separate Docker networks marked `internal: true`.
-- The worker joins `default`, `egress_control`, and `runner_control`; it does not join `egress_data`. The HMAC key is mounted read-only only when the feature is configured; the runner never receives it.
+- The worker joins `default`, `egress_control`, and `runner_control`; it does not join `egress_data`. The base Compose configuration does not mount the HMAC key into the worker. Only the explicit `compose.runner.yaml` override adds that mount and enables the feature; the runner never receives it.
 - The gateway joins `default`, `egress_control`, and `egress_data`. Its listeners bind only to their explicit static private addresses, not its default-network address.
 - No host port is published for either listener.
 - The disabled runner joins only `runner_control` and `egress_data`; it has no default-network route.
@@ -49,4 +49,4 @@ Do not enable the runner or treat this network arrangement as a verified securit
 
 ## Worker grant integration
 
-The worker-side integration is disabled by default. To enable the control-plane client in a future explicitly approved deployment, set `RUNNER_CONTROL_ENABLED=true` and ensure the existing 32-byte egress HMAC key file is present at the configured read-only mount. The worker contacts only the private egress control endpoint for HMAC-authenticated grant issuance/revocation and the private runner control endpoint for one-run execution. The grant token is held only in memory by `GrantCoordinator`, sent to Runner as a bearer header, and never written to a job payload, database row, result, or log. This wiring does not add a queue job type and does not change the existing TCP benchmark path. Since the runner executor remains disabled, this is transport groundwork only; no engine process is started.
+The worker-side integration is disabled by default. To enable the control-plane client in a future explicitly approved deployment, include `compose.runner.yaml` with the base Compose file; this override sets `RUNNER_CONTROL_ENABLED=true` and mounts the existing 32-byte egress HMAC key read-only into the worker. The worker contacts only the private egress control endpoint for HMAC-authenticated grant issuance/revocation and the private runner control endpoint for one-run execution. The grant token is held only in memory by `GrantCoordinator`, sent to Runner as a bearer header, and never written to a job payload, database row, result, or log. This wiring does not add a queue job type and does not change the existing TCP benchmark path. Since the runner executor remains disabled, this is transport groundwork only; no engine process is started.

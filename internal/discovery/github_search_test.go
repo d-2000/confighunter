@@ -34,7 +34,7 @@ func TestGitHubSearchProviderDiscoversLikelyFeedFiles(t *testing.T) {
 			{"path":"configs/subscription.txt","type":"tree","size":0}
 		]}`),
 	}}
-	provider, err := NewGitHubSearchProvider(api)
+	provider, err := newTestGitHubSearchProvider(api)
 	if err != nil { t.Fatal(err) }
 	got, err := provider.DiscoverBatch(Context{Query:"v2ray subscription", Limit:10})
 	if err != nil { t.Fatal(err) }
@@ -57,7 +57,7 @@ func TestGitHubSearchProviderDiscoversLikelyFeedFiles(t *testing.T) {
 
 func TestGitHubSearchProviderRejectsInvalidQueriesWithoutRequests(t *testing.T) {
 	api := &stubGitHubAPI{}
-	provider, err := NewGitHubSearchProvider(api)
+	provider, err := newTestGitHubSearchProvider(api)
 	if err != nil { t.Fatal(err) }
 	for _, query := range []string{"", "  ", "one\ntwo", strings.Repeat("x", 257)} {
 		if _, err := provider.DiscoverBatch(Context{Query:query}); err == nil {
@@ -76,7 +76,7 @@ func TestGitHubSearchProviderRejectsIncompleteSearchAndTruncatedTrees(t *testing
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			provider, err := NewGitHubSearchProvider(&stubGitHubAPI{responses:responses})
+			provider, err := newTestGitHubSearchProvider(&stubGitHubAPI{responses:responses})
 			if err != nil { t.Fatal(err) }
 			if _, err := provider.DiscoverBatch(Context{Query:"subscription"}); err == nil {
 				t.Fatal("expected incomplete discovery to fail closed")
@@ -104,7 +104,7 @@ func TestGitHubSearchProviderHonorsCandidateLimit(t *testing.T) {
 			{"path":"b/sub.txt","type":"blob","size":10}
 		]}`),
 	}}
-	provider, err := NewGitHubSearchProvider(api)
+	provider, err := newTestGitHubSearchProvider(api)
 	if err != nil { t.Fatal(err) }
 	got, err := provider.DiscoverBatch(Context{Query:"subscription", Limit:1})
 	if err != nil { t.Fatal(err) }
@@ -116,18 +116,30 @@ func TestGitHubProviderCombinesExplicitURLsAndAPIQuery(t *testing.T) {
 		[]byte(`{"items":[{"full_name":"sample/profiles","default_branch":"main"}]}`),
 		[]byte(`{"tree":[{"path":"subs.txt","type":"blob","size":10}]}`),
 	}}
-	provider, err := NewGitHubProviderWithAPI(api)
+	provider, err := newTestGitHubProviderWithAPI(api)
 	if err != nil { t.Fatal(err) }
 	explicit, err := provider.DiscoverBatch(Context{Query:"https://github.com/sample/profiles/blob/main/subs.txt"})
 	if err != nil { t.Fatal(err) }
 	if len(explicit.Candidates) != 1 || len(api.urls) != 0 {
 		t.Fatalf("explicit URL should not call API: result=%+v requests=%v", explicit, api.urls)
 	}
-	searchProvider, err := NewGitHubProviderWithAPI(api)
+	searchProvider, err := newTestGitHubProviderWithAPI(api)
 	if err != nil { t.Fatal(err) }
 	discovered, err := searchProvider.DiscoverBatch(Context{Query:"vless subscription"})
 	if err != nil { t.Fatal(err) }
 	if len(discovered.Candidates) != 1 || len(api.urls) != 2 {
 		t.Fatalf("search query did not use API: result=%+v requests=%v", discovered, api.urls)
 	}
+}
+
+func newTestGitHubSearchProvider(api GitHubAPI) (*GitHubSearchProvider, error) {
+	return newGitHubSearchProvider(api, &githubSearchGate{})
+}
+
+func newTestGitHubProviderWithAPI(api GitHubAPI) (*GitHubProvider, error) {
+	search, err := newTestGitHubSearchProvider(api)
+	if err != nil {
+		return nil, err
+	}
+	return &GitHubProvider{search: search}, nil
 }

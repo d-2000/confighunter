@@ -23,4 +23,6 @@ This phase adds an administrator-triggered quick benchmark that measures only TC
 - Both routes require the existing administrator session and CSRF/origin controls.
 - The job payload contains only config/run UUIDs. The encrypted config remains in config_versions.
 
-The single existing worker consumes benchmark_tcp jobs alongside source collection. The queue is durable and leased; no additional process or container is introduced.
+The single existing worker consumes benchmark_tcp jobs alongside source collection. Benchmark jobs use the same baseline priority as collection jobs so a sustained test backlog does not starve Discovery. The queue is durable and leased; no additional process or container is introduced.
+
+The admin console exposes a Quick TCP action per config and a metadata-only result table. Runs remain visible while queued or running, and permanent validation/decryption failures retain a coarse error code. No connection payload or secret is returned.

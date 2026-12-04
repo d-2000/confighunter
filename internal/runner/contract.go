@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"time"
 
 	"github.com/d-2000/confighunter/internal/netpolicy"
@@ -110,15 +111,28 @@ type Service struct {
 	executor Executor
 }
 
-func NewService(executor Executor) (*Service, error) {
+func isNilExecutor(executor Executor) bool {
 	if executor == nil {
+		return true
+	}
+	value := reflect.ValueOf(executor)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return value.IsNil()
+	default:
+		return false
+	}
+}
+
+func NewService(executor Executor) (*Service, error) {
+	if isNilExecutor(executor) {
 		return nil, ErrSandboxUnavailable
 	}
 	return &Service{executor: executor}, nil
 }
 
 func (s *Service) Run(parent context.Context, plan Plan) (Result, error) {
-	if s == nil || s.executor == nil {
+	if s == nil || isNilExecutor(s.executor) {
 		return Result{ErrorCode: "sandbox_unavailable"}, ErrSandboxUnavailable
 	}
 	if err := plan.Validate(); err != nil {
@@ -129,7 +143,12 @@ func (s *Service) Run(parent context.Context, plan Plan) (Result, error) {
 	plan.ConfigJSON = append([]byte(nil), plan.ConfigJSON...)
 	result, err := s.executor.Execute(ctx, plan)
 	if ctx.Err() != nil {
-		return Result{ErrorCode: "execution_timeout"}, ctx.Err()
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return Result{ErrorCode: "execution_canceled"}, ctx.Err()
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return Result{ErrorCode: "execution_timeout"}, ctx.Err()
+		}
 	}
 	if err != nil {
 		return Result{ErrorCode: "sandbox_execution_failed"}, err

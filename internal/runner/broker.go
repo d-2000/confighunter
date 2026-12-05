@@ -171,7 +171,7 @@ func (b *BrokerExecutor) ExecuteWithGrant(ctx context.Context, plan Plan, token 
 	cleanupRequired = true
 
 	outcome, waitErr := b.runtime.Wait(ctx, handle)
-	if waitErr != nil {
+	if waitErr != nil || ctx.Err() != nil {
 		return Result{ErrorCode: "sandbox_execution_failed"}, ErrSandboxWait
 	}
 	if outcome.Result.Duration < 0 || outcome.Result.Duration > plan.Limits.Timeout ||

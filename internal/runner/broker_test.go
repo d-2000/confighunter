@@ -174,6 +174,7 @@ func TestBrokerCleansAfterCancellation(t *testing.T) {
 	runtime := &fakeSandboxRuntime{
 		handle:      SandboxHandle{ID: "sandbox-123"},
 		waitStarted: make(chan struct{}),
+		releaseWait: make(chan struct{}),
 	}
 	broker := newFakeBroker(t, runtime)
 	ctx, cancel := context.WithCancel(context.Background())

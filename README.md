@@ -2,7 +2,7 @@
 
 [فارسی](README.fa.md) · English
 
-ConfigHunter is an open-source-in-public-development Go system for discovering public proxy-configuration sources, collecting and normalizing candidate configurations, validating them with controlled probes, scoring observed quality, and publishing selected results through private and public interfaces.
+ConfigHunter is an publicly developed Go system for discovering public proxy-configuration sources, collecting and normalizing candidate configurations, validating them with controlled probes, scoring observed quality, and publishing selected results through private and public interfaces.
 
 > **Project status:** Active development. The repository contains source discovery and collection, configuration parsing and encrypted storage, administrator authentication, Persian admin console foundations, TCP-only benchmarking, regional scoring, authenticated probe APIs and agent workflows, and a fail-closed runner broker contract. Production deployment and real Xray/sing-box execution inside a security-certified isolated runtime are not complete.
 

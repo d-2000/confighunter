@@ -1,32 +1,51 @@
 # ConfigHunter
 
-ConfigHunter is a private, modular system for discovering public proxy-configuration sources, collecting and normalizing candidate configurations, validating them with controlled probes, scoring their observed quality, and publishing selected results through private and public interfaces.
+[فارسی](README.fa.md) · English
 
-> **Status:** foundation and initial management APIs are implemented; end-to-end product capabilities remain in progress. The repository includes guarded source collection, GitHub/Web discovery adapters, parser and encrypted config storage, administrator authentication, and protected Config/Source Manager APIs. Benchmark execution, scoring, Telegram ingestion, probes, publishing, and the admin UI are not complete.
+ConfigHunter is an open-source-in-public-development Go system for discovering public proxy-configuration sources, collecting and normalizing candidate configurations, validating them with controlled probes, scoring observed quality, and publishing selected results through private and public interfaces.
 
-## Principles
+> **Project status:** Active development. The repository contains source discovery and collection, configuration parsing and encrypted storage, administrator authentication, Persian admin console foundations, TCP-only benchmarking, regional scoring, authenticated probe APIs and agent workflows, and a fail-closed runner broker contract. Production deployment and real Xray/sing-box execution inside a security-certified isolated runtime are not complete.
 
-- Modular monolith with independently runnable server, worker, and probe processes.
-- PostgreSQL as the initial persistence layer and job-queue foundation.
-- Go standard library wherever practical; explicit, reviewed dependencies.
-- No router integration or deployment to user infrastructure during development.
-- Untrusted source content and configuration payloads are data, never executable instructions.
+## Goals
+
+- Discover and track public configuration sources.
+- Parse, normalize, deduplicate, and version supported proxy configurations.
+- Measure connectivity safely and distinguish TCP reachability from real proxy-protocol performance.
+- Score configurations and sources using explainable, region-aware evidence.
+- Support controlled administration, authenticated probes, and selective publishing.
+- Provide a versioned API for a future pwbench integration.
+
+## Architecture
+
+- Go modular monolith with independently runnable server, worker, probe, and operations processes.
+- PostgreSQL for persistence and durable job lifecycle.
+- Docker Compose for development and deployment packaging; production deployment is a separate, explicitly approved activity.
+- Untrusted source content and configuration payloads are treated as data, never executable instructions.
 - Secrets are supplied at runtime and must never be committed.
 
-## Repository layout
+## Current capabilities
 
-- `cmd/server`: HTTP API process.
-- `cmd/worker`: background source collection worker.
-- `cmd/probe`: regional probe agent entry point (foundation only).
-- `cmd/migrate`: database migration runner.
-- `internal`: application packages.
-- `migrations`: versioned SQL migrations.
-- `deployments/docker`: container build assets.
-- `docs`: architecture, security, API, database, and operations notes.
+- Guarded source collection, GitHub/Web discovery, and Telegram Bot API ingestion for explicitly allowlisted channels.
+- URI and Base64 parsing plus initial Xray and sing-box outbound parsing.
+- Encrypted configuration payload storage, versioning, fingerprints, and duplicate-aware import flows.
+- Administrator authentication with password and TOTP/recovery-code support.
+- Persian embedded admin-console foundations for source, config, Telegram, and job workflows.
+- Bounded TCP-connect benchmark profiles and region-scoped, explainable scoring.
+- Authenticated probe enrollment, heartbeat, job leasing, TCP task execution, and result submission.
+- Typed trusted-runner broker lifecycle contract with fail-closed cleanup behavior.
+
+See [the roadmap](docs/roadmap.md) for completed work, remaining work, and limitations.
+
+## Important limitations
+
+- TCP-connect measurements do **not** establish successful proxy-protocol handshakes or throughput.
+- Xray/sing-box process execution in a per-run isolated sandbox is not enabled. The runtime mechanism and adversarial isolation evidence are still pending.
+- A probe's configured region label does not by itself prove its physical or network location.
+- Public repository visibility does not grant a license to reuse the code. No open-source license has been granted unless and until a license file is added.
 
 ## Local development
 
-Requirements: Go 1.27.4+, Docker Compose v2.
+Requirements: Go 1.27.4+ and Docker Compose v2.
 
 1. Copy `.env.example` to `.env` and review every value.
 2. Start PostgreSQL: `docker compose up -d postgres`.
@@ -36,14 +55,21 @@ Requirements: Go 1.27.4+, Docker Compose v2.
 
 The API listens on loopback by default. Set `HTTP_ADDR=0.0.0.0:8080` only when intentionally exposing it behind an appropriately configured network boundary.
 
-## Configuration
+## Security
 
-Configuration is environment-based. See `.env.example`. Never place production credentials, API keys, probe tokens, or real configuration payloads in Git.
+Never commit production credentials, API keys, probe tokens, private keys, keyrings, real configuration payloads, or populated environment files. Report suspected vulnerabilities privately to the repository owner rather than publishing exploit details in an issue.
 
-## Current scope
+## Repository layout
 
-The first increment establishes configuration loading, structured logging, PostgreSQL connectivity, health endpoints, graceful shutdown, container build scaffolding, and an initial database schema. Feature modules are added in tested increments.
+- `cmd/server`: HTTP API process.
+- `cmd/worker`: background source collection and job worker.
+- `cmd/probe`: regional probe agent.
+- `cmd/migrate`: database migration runner.
+- `internal`: application packages.
+- `migrations`: versioned SQL migrations.
+- `deployments/docker`: container build assets.
+- `docs`: architecture, security, API, database, and operations notes.
 
 ## License
 
-Private project. No license for public redistribution has been granted.
+No license file is currently provided. All rights are reserved; public visibility alone does not grant permission to copy, modify, redistribute, or use this software. A license decision will be made separately.

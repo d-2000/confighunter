@@ -132,18 +132,20 @@ func (s *Service) Bootstrap(ctx context.Context, username, password string) (Boo
 	if count != 0 {
 		return BootstrapResult{}, ErrAlreadySetup
 	}
-	_, err = tx.Exec(ctx, `
+	var expiresAt time.Time
+	err = tx.QueryRow(ctx, `
 		INSERT INTO admin_users
 			(id, username, password_hash, totp_secret_ciphertext, totp_key_id, bootstrap_token_hash, bootstrap_expires_at)
-		VALUES ($1::uuid, $2, $3, $4, $5, $6, now() + ($7 * interval '1 second'))`,
-		adminID, username, passwordHash, ciphertext, s.envelope.KeyID(), tokenHash, int64(bootstrapTokenTTL/time.Second))
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, now() + ($7 * interval '1 second'))
+		RETURNING bootstrap_expires_at`,
+		adminID, username, passwordHash, ciphertext, s.envelope.KeyID(), tokenHash, int64(bootstrapTokenTTL/time.Second)).Scan(&expiresAt)
 	if err != nil {
 		return BootstrapResult{}, fmt.Errorf("auth: create administrator: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return BootstrapResult{}, fmt.Errorf("auth: commit bootstrap: %w", err)
 	}
-	return BootstrapResult{Username: username, ProvisioningURI: provisioningURI, BootstrapToken: bootstrapToken, ExpiresAt: time.Now().UTC().Add(bootstrapTokenTTL)}, nil
+	return BootstrapResult{Username: username, ProvisioningURI: provisioningURI, BootstrapToken: bootstrapToken, ExpiresAt: expiresAt.UTC()}, nil
 }
 
 // ConfirmSetup atomically consumes the one-time bootstrap token, enables TOTP,

@@ -71,18 +71,24 @@ func TestProbeClaimCannotPassConcurrentRevocation(t *testing.T) {
 	var probeID, configID, runID, jobID string
 	if err := db.QueryRow(ctx, `INSERT INTO probes(name,region,credential_hash,status)
 		VALUES('revocation-race-probe','external',$1,'active') RETURNING id::text`,
-		hex.EncodeToString(digest[:])).Scan(&probeID); err != nil { t.Fatal(err) }
+		hex.EncodeToString(digest[:])).Scan(&probeID); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.QueryRow(ctx, "INSERT INTO configs(protocol,fingerprint) VALUES('vless','probe-revocation-race-fixture') RETURNING id::text").Scan(&configID); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(ctx, `INSERT INTO test_runs(config_id,probe_id,profile,engine,status,region)
-		VALUES($1::uuid,$2::uuid,'quick','tcp-connect-v1','queued','external') RETURNING id::text`, configID, probeID).Scan(&runID); err != nil { t.Fatal(err) }
+		VALUES($1::uuid,$2::uuid,'quick','tcp-connect-v1','queued','external') RETURNING id::text`, configID, probeID).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
 	payload, err := json.Marshal(probeTaskPayload{ConfigID: configID, TestRunID: runID, Host: "1.1.1.1", Port: 443})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(ctx, `INSERT INTO jobs(job_type,status,payload,queue_name,priority,max_attempts,probe_id)
-		VALUES('probe_tcp','queued',$1,'probe',0,2,$2::uuid) RETURNING id::text`, payload, probeID).Scan(&jobID); err != nil { t.Fatal(err) }
+		VALUES('probe_tcp','queued',$1,'probe',0,2,$2::uuid) RETURNING id::text`, payload, probeID).Scan(&jobID); err != nil {
+		t.Fatal(err)
+	}
 
 	tx, err := db.Begin(ctx)
 	if err != nil {
@@ -90,7 +96,8 @@ func TestProbeClaimCannotPassConcurrentRevocation(t *testing.T) {
 	}
 	var status string
 	if err := tx.QueryRow(ctx, "SELECT status FROM probes WHERE id=$1::uuid FOR UPDATE", probeID).Scan(&status); err != nil {
-		_ = tx.Rollback(ctx); t.Fatal(err)
+		_ = tx.Rollback(ctx)
+		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
 	(ProbeHandler{DB: db}).RegisterAgent(mux)
@@ -124,7 +131,8 @@ func TestProbeClaimCannotPassConcurrentRevocation(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if _, err := tx.Exec(ctx, "UPDATE probes SET status='disabled' WHERE id=$1::uuid", probeID); err != nil {
-		_ = tx.Rollback(ctx); t.Fatal(err)
+		_ = tx.Rollback(ctx)
+		t.Fatal(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
@@ -151,7 +159,9 @@ func TestProbeHeartbeatCannotReactivateRevokedProbe(t *testing.T) {
 	var probeID string
 	if err := db.QueryRow(ctx, `INSERT INTO probes(name,region,credential_hash,status)
 		VALUES('revoked-heartbeat-probe','external',$1,'revoked') RETURNING id::text`,
-		hex.EncodeToString(digest[:])).Scan(&probeID); err != nil { t.Fatal(err) }
+		hex.EncodeToString(digest[:])).Scan(&probeID); err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
 	(ProbeHandler{DB: db}).RegisterAgent(mux)
 	req := httptest.NewRequest(http.MethodPost, "/probe/v1/heartbeat", nil)

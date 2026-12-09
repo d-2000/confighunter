@@ -53,8 +53,8 @@ if [[ "$production_url" == *\?* ]]; then query="?${production_url#*\?}"; fi
 url_prefix="${url_no_query%/*}"
 [[ "$url_prefix" != "$url_no_query" ]] || { echo "Cannot derive restore DATABASE_URL safely" >&2; exit 1; }
 restore_url="$url_prefix/$target_db$query"
-DATABASE_URL="$restore_url" CONFIG_ENCRYPTION_ACTIVE_KEY_ID="$active_key_id" docker compose run --rm --no-deps --user 0:0 \\
-  -e DATABASE_URL -e CONFIG_ENCRYPTION_ACTIVE_KEY_ID \\
+DATABASE_URL="$restore_url" CONFIG_ENCRYPTION_ACTIVE_KEY_ID="$active_key_id" docker compose run --rm --no-deps --user 0:0 \
+  -e DATABASE_URL -e CONFIG_ENCRYPTION_ACTIVE_KEY_ID \
   -v "$keyring_destination:/run/secrets/config-encryption-keys.json:ro" verify-backup
 echo "Restore and cryptographic verification completed for '$target_db'."
 echo "Recovered keyring: $keyring_destination"

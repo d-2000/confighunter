@@ -162,7 +162,6 @@ func TestAdministratorAuthenticationLifecyclePostgres(t *testing.T) {
 	}
 }
 
-
 func TestBootstrapAndEnrollmentAreSingleUseUnderConcurrency(t *testing.T) {
 	db := authIntegrationDB(t)
 	ctx := context.Background()

@@ -50,8 +50,8 @@ func TestEmbeddedMigrationSet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load embedded migrations: %v", err)
 	}
-	if len(got) != 16 {
-		t.Fatalf("embedded migration count = %d, want 16", len(got))
+	if len(got) != 17 {
+		t.Fatalf("embedded migration count = %d, want 17", len(got)
 	}
 	for i, migration := range got {
 		want := int64(i + 1)

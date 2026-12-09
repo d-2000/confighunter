@@ -14,7 +14,7 @@ for command in age docker jq sha256sum tar; do command -v "$command" >/dev/null 
 compose_json="$(docker compose config --format json)"
 production_db="$(jq -er '.services.postgres.environment.POSTGRES_DB' <<<"$compose_json")"
 active_key_id="$(jq -er '.services.server.environment.CONFIG_ENCRYPTION_ACTIVE_KEY_ID' <<<"$compose_json")"
-production_url="$(jq -er '.services.server.environment.DATABASE_URL' <<<"$compose_json")"
+production_url="$(jq -er '.services.migrate.environment.DATABASE_URL' <<<"$compose_json")"
 [[ "$target_db" != "$production_db" ]] || { echo "Refusing to restore over configured production database" >&2; exit 1; }
 tmp="$(mktemp -d)"; chmod 700 "$tmp"
 cleanup() { rm -rf -- "$tmp"; }; trap cleanup EXIT
@@ -37,8 +37,8 @@ tar -xzf "$payload" -C "$tmp/unpacked" --no-same-owner --no-same-permissions
 jq -e 'type == "object" and length > 0 and all(to_entries[]; (.key|length)>0 and (.value|type)=="string" and ((.value|@base64d|length)==32))' "$tmp/unpacked/keyring.json" >/dev/null
 docker compose exec -T postgres pg_restore --list - < "$tmp/unpacked/database.dump" >/dev/null
 echo "[3/6] Confirming target database exists and is empty"
-exists="$(docker compose exec -T postgres psql -U confighunter -d postgres -Atqc "SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname='$target_db')")"
-[[ "$exists" == "t" ]] || { echo "Restore database '$target_db' must already exist" >&2; exit 1; }
+exists="$(docker compose exec -T postgres psql -U confighunter -d postgres -Atqc "SELECT COALESCE(pg_get_userbyid(datdba), '') FROM pg_database WHERE datname='$target_db'")"
+[[ "$exists" == "confighunter" ]] || { echo "Restore database must exist and be owned by confighunter" >&2; exit 1; }
 object_count="$(docker compose exec -T postgres psql -U confighunter -d "$target_db" -Atqc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND c.relkind IN ('r','p','v','m','S','f')")"
 [[ "$object_count" == "0" ]] || { echo "Target database is not empty; refusing to restore" >&2; exit 1; }
 echo "[4/6] Restoring into separate database: $target_db"
@@ -49,7 +49,7 @@ install -m 600 "$tmp/unpacked/keyring.json" "$keyring_destination"
 echo "[6/6] Verifying every restored encrypted Config version"
 url_no_query="${production_url%%\?*}"
 query=""
-if [[ "$production_url" == *\?* ]]; then query="? ${production_url#*\?}"; fi
+if [[ "$production_url" == *\?* ]]; then query="?${production_url#*\?}"; fi
 url_prefix="${url_no_query%/*}"
 [[ "$url_prefix" != "$url_no_query" ]] || { echo "Cannot derive restore DATABASE_URL safely" >&2; exit 1; }
 restore_url="$url_prefix/$target_db$query"

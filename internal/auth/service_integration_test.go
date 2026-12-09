@@ -343,6 +343,31 @@ func TestExpiredBootstrapTokenCannotConfirmSetup(t *testing.T) {
 	if _, err := service.ConfirmSetup(ctx, bootstrap.BootstrapToken, code); !errors.Is(err, ErrInvalidSetup) {
 		t.Fatalf("expired bootstrap token error = %v, want ErrInvalidSetup", err)
 	}
+
+	// An expired, unconfirmed record must not permanently lock out bootstrap.
+	restarted, err := service.Bootstrap(ctx, bootstrap.Username, "replacement-password-with-entropy")
+	if err != nil {
+		t.Fatalf("Bootstrap after expired enrollment: %v", err)
+	}
+	if restarted.BootstrapToken == bootstrap.BootstrapToken {
+		t.Fatal("restarted bootstrap reused the expired token")
+	}
+	if _, err := service.Bootstrap(ctx, bootstrap.Username, "another-password-with-entropy"); !errors.Is(err, ErrAlreadySetup) {
+		t.Fatalf("second active Bootstrap error = %v, want ErrAlreadySetup", err)
+	}
+
+	newProvisioning, err := url.Parse(restarted.ProvisioningURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newSecret, err := decodeTOTPSecret(newProvisioning.Query().Get("secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newCode := totpCode(newSecret, time.Now().Unix()/30+1)
+	if _, err := service.ConfirmSetup(ctx, restarted.BootstrapToken, newCode); err != nil {
+		t.Fatalf("ConfirmSetup after bootstrap recovery: %v", err)
+	}
 }
 
 func mustTokenDigest(t *testing.T, token string) []byte {

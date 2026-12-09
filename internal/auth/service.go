@@ -125,6 +125,18 @@ func (s *Service) Bootstrap(ctx context.Context, username, password string) (Boo
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(0x434841444D494E31)); err != nil {
 		return BootstrapResult{}, fmt.Errorf("auth: lock bootstrap: %w", err)
 	}
+	// Expired, incomplete bootstrap records must not permanently block
+	// first-admin recovery. The advisory lock serializes this cleanup with
+	// every concurrent Bootstrap attempt. Confirmed and active records remain.
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM admin_users
+		WHERE disabled_at IS NULL
+			AND totp_enabled_at IS NULL
+			AND bootstrap_token_hash IS NOT NULL
+			AND bootstrap_expires_at IS NOT NULL
+			AND bootstrap_expires_at <= now()`); err != nil {
+		return BootstrapResult{}, fmt.Errorf("auth: remove expired bootstrap: %w", err)
+	}
 	var count int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM admin_users WHERE disabled_at IS NULL").Scan(&count); err != nil {
 		return BootstrapResult{}, fmt.Errorf("auth: check existing administrator: %w", err)

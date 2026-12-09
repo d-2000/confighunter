@@ -8,7 +8,7 @@ Mutating requests require:
 - same-origin `Origin` when supplied;
 - non-cross-site Fetch Metadata when supplied.
 
-Requests and responses use JSON. Responses include `Cache-Control: no-store`. Config payloads, encrypted blobs, and connection links are never returned.
+Metadata endpoints use JSON. Config payloads and encrypted blobs are never returned by ordinary reads; explicitly requested version downloads and exports return plaintext connection entries to an authenticated administrator. Sensitive responses use `Cache-Control: no-store`.
 
 ## Config Manager
 
@@ -19,6 +19,9 @@ Requests and responses use JSON. Responses include `Cache-Control: no-store`. Co
 | PATCH | `/admin/configs/{id}` | Update metadata and manager-controlled status |
 | POST | `/admin/configs/import/preview` | Read-only import preview |
 | POST | `/admin/configs/import` | Confirm and atomically import a batch |
+| GET | `/admin/configs/{id}/versions` | List version metadata without payloads |
+| GET | `/admin/configs/{id}/versions/{version_id}/download` | Download one exact decrypted version as text |
+| POST | `/admin/configs/export` | Export latest versions for explicitly selected config IDs as text |
 
 List filters: `protocol`, `status`, `visibility`, `tag`, `limit` (default 50, maximum 100), and `offset`.
 
@@ -33,7 +36,11 @@ Admins cannot mark configs `verified` or `public`. Verification belongs to bench
 
 Import preview and import accept JSON with one `content` string containing URI-per-line, supported Base64 subscription text, or supported Xray/sing-box JSON. Content is bounded to 2 MiB. Preview does not write. Import reparses and persists atomically.
 
-Audit events record actor, action, config ID or aggregate import counts, and changed field names. They do not record raw config text, notes, tags, or connection secrets.
+Audit events record actor, action, config ID/version ID or selected config IDs/count, import counts, and changed field names. They do not record raw config text, notes, tags, or connection secrets.
+
+### Version download and bulk export
+
+`GET /admin/configs/{id}/versions` returns version IDs, hashes, and timestamps only. Download requires both the config ID and exact version ID; the server decrypts with the key ID stored for that version and verifies SHA-256 integrity before returning a text file. `POST /admin/configs/export` accepts `{\"config_ids\":[...]}` and exports the latest stored version for each explicitly selected config, preserving request order. The request must contain 1–500 unique UUIDs; missing configs/versions fail the whole export. Both download paths require an authenticated administrator, use `no-store` and `nosniff`, and write an audit event atomically with the successful read. Export output is newline-delimited and suitable for subscription import; VMess JSON payloads are re-encoded as `vmess://` Base64 links. The API never exposes encryption keys or ciphertext.
 
 ## Source Manager
 

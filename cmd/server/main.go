@@ -79,7 +79,8 @@ func main() {
 			os.Exit(1)
 		}
 		adminMux := http.NewServeMux()
-		(api.ConfigHandler{Manager: configManager}).Register(adminMux)
+		configHandler := api.ConfigHandler{Manager: configManager, Exports: configManager}
+		configHandler.Register(adminMux)
 		(api.JobHandler{DB: db}).Register(adminMux)
 		(api.SourceHandler{Manager: sourceManager}).Register(adminMux)
 		telegramHandler.Configs = configManager

@@ -86,7 +86,7 @@ func (m *Manager) DownloadVersion(ctx context.Context, configID, versionID, acto
 	var protocol, versionHash, keyID string
 	var ciphertext []byte
 	err = tx.QueryRow(ctx, `
-		SELECT c.protocol, v.version_hash, v.encryption_key_id, v.encrypted_payload
+		SELECT c.protocol, v.version_hash, COALESCE(v.encryption_key_id, ''), v.encrypted_payload
 		FROM config_versions v
 		JOIN configs c ON c.id=v.config_id
 		WHERE c.id=$1::uuid AND v.id=$2::uuid

@@ -106,7 +106,7 @@ This roadmap tracks repository implementation, not production deployment. A chec
 
 ## P7 — Dashboard, backups, and pwbench integration
 - [ ] Operational dashboard with responsive desktop/mobile layouts, accessible components, and a consistent design system.
-- [x] Internal Alpha manual encrypted recovery bundle with matching keyring, SHA-256 validation, isolated-database restore, and per-version decryption/integrity verification.
+- [ ] Internal Alpha manual encrypted recovery bundle and isolated-database restore implementation; perform a real disposable restore and verify all encrypted versions before marking complete.
 - [ ] Scheduled backups, retention policy, automated backup reporting/alerts, and production recovery/cutover runbook.
 - [ ] Alerts center and Telegram notifications with deduplication and retry.
 - [ ] Versioned pwbench integration contract and API-key scopes.

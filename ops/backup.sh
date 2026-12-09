@@ -25,7 +25,7 @@ keyring_mode="$(stat -c '%a' "$keyring_source")"
 if (( (8#$keyring_mode & 8#22) != 0 )); then
   echo "Keyring must not be writable by group or others" >&2; exit 1
 fi
-timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+timestamp="$(date -u +%Y%m%dT%H%M%S)-$(date +%s%N)"
 final="$backup_dir/confighunter-$timestamp.tar.gz.age"; partial="$final.partial"
 tmp="$(mktemp -d "$backup_dir/.confighunter-backup.XXXXXX")"; chmod 700 "$tmp"
 cleanup() { rm -rf -- "$tmp"; rm -f -- "$partial"; }; trap cleanup EXIT

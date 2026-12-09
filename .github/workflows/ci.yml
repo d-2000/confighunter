@@ -63,6 +63,7 @@ jobs:
       - name: Validate operational scripts and Compose
         run: |
           for script in ops/*.sh; do bash -n "$script"; done
+          docker compose config --quiet
           export APP_VERSION=ci
           export COMPOSE_PROJECT_NAME="confighunter-ci-${GITHUB_RUN_ID}"
           export POSTGRES_PASSWORD=ci-only-admin-password
@@ -141,6 +142,8 @@ jobs:
           echo "Runtime database role DDL denial verified"
           docker compose down -v
           exit 0
+      - name: Install age for recovery tooling validation
+        run: sudo apt-get update && sudo apt-get install -y age
       - name: Test backup directory isolation
         run: |
           test_root="$(mktemp -d)"

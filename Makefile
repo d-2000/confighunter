@@ -1,4 +1,4 @@
-.PHONY: test build run migrate rotate-keys bootstrap-admin fmt vet
+.PHONY: test build run migrate rotate-keys bootstrap-admin verify-backup fmt vet
 
 test:
 	go test ./...
@@ -11,6 +11,7 @@ build:
 	go build -o bin/migrate ./cmd/migrate
 	go build -o bin/rotate-keys ./cmd/rotate-keys
 	go build -o bin/bootstrap-admin ./cmd/bootstrap-admin
+	go build -o bin/verify-backup ./cmd/verify-backup
 
 run:
 	go run ./cmd/server
@@ -29,3 +30,6 @@ fmt:
 
 vet:
 	go vet ./...
+
+verify-backup:
+	go run ./cmd/verify-backup

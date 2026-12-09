@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestProbeClaimRollsBackWhenRunIsNoLongerClaimable(t *testing.T) {
@@ -94,6 +95,27 @@ func TestProbeClaimCannotPassConcurrentRevocation(t *testing.T) {
 		mux.ServeHTTP(rec, req)
 		done <- rec
 	}()
+	// Wait until the handler has authenticated and is blocked on the probe-row
+	// lock. This makes the test exercise the race rather than only the final state.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var blocked bool
+		if err := db.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity
+			WHERE wait_event_type='Lock' AND query LIKE '%SELECT status FROM probes%'
+		)`).Scan(&blocked); err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = tx.Rollback(ctx)
+			t.Fatal("claim handler did not block on the probe-row lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if _, err := tx.Exec(ctx, "UPDATE probes SET status='disabled' WHERE id=$1::uuid", probeID); err != nil { _ = tx.Rollback(ctx); t.Fatal(err) }
 	if err := tx.Commit(ctx); err != nil { t.Fatal(err) }
 	rec := <-done

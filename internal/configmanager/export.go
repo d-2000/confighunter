@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/jackc/pgx/v5"
 )
 

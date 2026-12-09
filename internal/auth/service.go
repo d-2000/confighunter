@@ -28,7 +28,6 @@ var (
 
 const (
 	loginLimit       = 5
-	loginWindow      = 15 * time.Minute
 	argonConcurrency = 2
 	sessionTTL       = 12 * time.Hour
 )
@@ -264,7 +263,6 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 	// The attempt was atomically reserved before password verification. Do not
 	// count it against itself here; the reservation already serialized admission.
 
-
 	accepted := false
 	if step, ok := VerifyTOTPAt(string(secret), code, time.Now()); ok {
 		tag, updateErr := tx.Exec(ctx, `
@@ -309,8 +307,12 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 		VALUES ($1, $2::uuid, $3, $4)`, sessionHash, adminID, csrfHash, expires); err != nil {
 		return LoginResult{}, fmt.Errorf("auth: create session: %w", err)
 	}
-	if _, err := tx.Exec(ctx, "UPDATE admin_login_attempts SET succeeded=true WHERE attempt_id=$1::uuid", attemptID); err != nil {
+	tag, err := tx.Exec(ctx, "UPDATE admin_login_attempts SET succeeded=true WHERE attempt_id=$1::uuid", attemptID)
+	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: finalize login attempt: %w", err)
+	}
+	if tag.RowsAffected() != 2 {
+		return LoginResult{}, errors.New("auth: login reservation is incomplete")
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return LoginResult{}, fmt.Errorf("auth: commit login: %w", err)

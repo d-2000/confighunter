@@ -27,8 +27,9 @@ var (
 )
 
 const (
-	loginLimit = 5
-	sessionTTL = 12 * time.Hour
+	loginLimit       = 5
+	argonConcurrency = 2
+	sessionTTL       = 12 * time.Hour
 )
 
 type Service struct {
@@ -36,6 +37,7 @@ type Service struct {
 	envelope          *pipeline.Envelope
 	issuer            string
 	dummyPasswordHash string
+	kdfSlots          chan struct{}
 }
 
 type BootstrapResult struct {
@@ -70,7 +72,10 @@ func NewService(db *pgxpool.Pool, envelope *pipeline.Envelope, issuer string) (*
 	if err != nil {
 		return nil, fmt.Errorf("auth: initialize dummy password verifier: %w", err)
 	}
-	return &Service{db: db, envelope: envelope, issuer: issuer, dummyPasswordHash: dummyHash}, nil
+	return &Service{
+		db: db, envelope: envelope, issuer: issuer, dummyPasswordHash: dummyHash,
+		kdfSlots: make(chan struct{}, argonConcurrency),
+	}, nil
 }
 
 // Bootstrap creates the first administrator exactly once. The caller must
@@ -204,14 +209,24 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 	if len(username) == 0 || len(username) > 64 || len(password) == 0 || len(password) > 1024 || len(code) > 128 {
 		return LoginResult{}, ErrUnauthenticated
 	}
+	if err := s.acquireKDFSlot(ctx); err != nil {
+		return LoginResult{}, err
+	}
+	defer s.releaseKDFSlot()
+
 	identifiers := loginIdentifiers(username, remoteAddr)
-	limited, err := s.isRateLimited(ctx, identifiers)
+	attemptID, err := s.reserveLoginAttempt(ctx, identifiers)
 	if err != nil {
-		return LoginResult{}, fmt.Errorf("auth: check login rate limit: %w", err)
+		return LoginResult{}, err
 	}
-	if limited {
-		return LoginResult{}, ErrRateLimited
-	}
+	keepAttempt := false
+	defer func() {
+		if !keepAttempt {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = s.deleteLoginAttempt(cleanupCtx, attemptID)
+		}
+	}()
 
 	var adminID, storedUsername, passwordHash, keyID string
 	var ciphertext []byte
@@ -224,9 +239,7 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 		Scan(&adminID, &storedUsername, &passwordHash, &ciphertext, &keyID, &enabled)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, _ = VerifyPassword(s.dummyPasswordHash, password)
-		if recordErr := s.recordLoginFailure(ctx, identifiers); recordErr != nil {
-			return LoginResult{}, fmt.Errorf("auth: record failed login: %w", recordErr)
-		}
+		keepAttempt = true
 		return LoginResult{}, ErrUnauthenticated
 	}
 	if err != nil {
@@ -234,9 +247,7 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 	}
 	passwordOK, err := VerifyPassword(passwordHash, password)
 	if err != nil || !passwordOK || !enabled {
-		if recordErr := s.recordLoginFailure(ctx, identifiers); recordErr != nil {
-			return LoginResult{}, fmt.Errorf("auth: record failed login: %w", recordErr)
-		}
+		keepAttempt = true
 		return LoginResult{}, ErrUnauthenticated
 	}
 	secret, err := s.envelope.OpenWithKeyID(keyID, ciphertext, []byte(adminID))
@@ -249,16 +260,8 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 		return LoginResult{}, fmt.Errorf("auth: begin login: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", loginLockID(identifiers)); err != nil {
-		return LoginResult{}, fmt.Errorf("auth: lock login rate-limit key: %w", err)
-	}
-	limited, err = s.isRateLimitedTx(ctx, tx, identifiers)
-	if err != nil {
-		return LoginResult{}, fmt.Errorf("auth: recheck login rate limit: %w", err)
-	}
-	if limited {
-		return LoginResult{}, ErrRateLimited
-	}
+	// The attempt was atomically reserved before password verification. Do not
+	// count it against itself here; the reservation already serialized admission.
 
 	accepted := false
 	if step, ok := VerifyTOTPAt(string(secret), code, time.Now()); ok {
@@ -286,9 +289,7 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 	}
 	if !accepted {
 		_ = tx.Rollback(ctx)
-		if recordErr := s.recordLoginFailure(ctx, identifiers); recordErr != nil {
-			return LoginResult{}, fmt.Errorf("auth: record failed login: %w", recordErr)
-		}
+		keepAttempt = true
 		return LoginResult{}, ErrUnauthenticated
 	}
 
@@ -306,9 +307,17 @@ func (s *Service) Login(ctx context.Context, username, password, code, remoteAdd
 		VALUES ($1, $2::uuid, $3, $4)`, sessionHash, adminID, csrfHash, expires); err != nil {
 		return LoginResult{}, fmt.Errorf("auth: create session: %w", err)
 	}
+	tag, err := tx.Exec(ctx, "UPDATE admin_login_attempts SET succeeded=true WHERE attempt_id=$1::uuid", attemptID)
+	if err != nil {
+		return LoginResult{}, fmt.Errorf("auth: finalize login attempt: %w", err)
+	}
+	if tag.RowsAffected() != 2 {
+		return LoginResult{}, errors.New("auth: login reservation is incomplete")
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return LoginResult{}, fmt.Errorf("auth: commit login: %w", err)
 	}
+	keepAttempt = true
 	return LoginResult{Username: storedUsername, SessionToken: rawSession, CSRFToken: rawCSRF, ExpiresAt: expires}, nil
 }
 
@@ -355,49 +364,67 @@ func VerifyCSRF(session Session, token string) bool {
 	return subtle.ConstantTimeCompare(digest[:], session.CSRFHash) == 1
 }
 
-func (s *Service) isRateLimited(ctx context.Context, identifiers [][]byte) (bool, error) {
-	var count int
-	err := s.db.QueryRow(ctx, `
-		SELECT count(*) FROM admin_login_attempts
-		WHERE identifier_hash = ANY($1) AND succeeded=false AND attempted_at > now() - interval '15 minutes'`,
-		identifiers).Scan(&count)
-	return count >= loginLimit*2, err
+func (s *Service) acquireKDFSlot(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case s.kdfSlots <- struct{}{}:
+		return nil
+	default:
+		return ErrRateLimited
+	}
 }
 
-func (s *Service) isRateLimitedTx(ctx context.Context, tx pgx.Tx, identifiers [][]byte) (bool, error) {
-	var count int
-	err := tx.QueryRow(ctx, `
-		SELECT count(*) FROM admin_login_attempts
-		WHERE identifier_hash = ANY($1) AND succeeded=false AND attempted_at > now() - interval '15 minutes'`,
-		identifiers).Scan(&count)
-	return count >= loginLimit*2, err
+func (s *Service) releaseKDFSlot() {
+	<-s.kdfSlots
 }
 
-func (s *Service) recordLoginFailure(ctx context.Context, identifiers [][]byte) error {
+// reserveLoginAttempt serializes admission by source IP and persists the
+// reservation before any Argon2id work. Each request contributes exactly two
+// rows, preserving the existing five-failure threshold.
+func (s *Service) reserveLoginAttempt(ctx context.Context, identifiers [][]byte) (string, error) {
+	attemptID, err := newUUID()
+	if err != nil {
+		return "", err
+	}
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return fmt.Errorf("begin failed-login record: %w", err)
+		return "", fmt.Errorf("auth: begin login reservation: %w", err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", loginLockID(identifiers)); err != nil {
-		return fmt.Errorf("lock failed-login record: %w", err)
+		return "", fmt.Errorf("auth: lock login reservation: %w", err)
 	}
-	limited, err := s.isRateLimitedTx(ctx, tx, identifiers)
-	if err != nil {
-		return err
+	var count int
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*) FROM admin_login_attempts
+		WHERE identifier_hash = ANY($1) AND succeeded=false
+			AND attempted_at > now() - interval '15 minutes'`, identifiers).Scan(&count); err != nil {
+		return "", fmt.Errorf("auth: count login attempts: %w", err)
 	}
-	if limited {
-		return ErrRateLimited
+	if count >= loginLimit*2 {
+		return "", ErrRateLimited
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM admin_login_attempts WHERE attempted_at < now() - interval '24 hours'"); err != nil {
-		return fmt.Errorf("prune old login attempts: %w", err)
+		return "", fmt.Errorf("auth: prune old login attempts: %w", err)
 	}
 	for _, id := range identifiers {
-		if _, err := tx.Exec(ctx, "INSERT INTO admin_login_attempts(identifier_hash, succeeded) VALUES ($1, false)", id); err != nil {
-			return err
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO admin_login_attempts(identifier_hash, succeeded, attempt_id)
+			VALUES ($1, false, $2::uuid)`, id, attemptID); err != nil {
+			return "", fmt.Errorf("auth: insert login reservation: %w", err)
 		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("auth: commit login reservation: %w", err)
+	}
+	return attemptID, nil
+}
+
+func (s *Service) deleteLoginAttempt(ctx context.Context, attemptID string) error {
+	_, err := s.db.Exec(ctx, "DELETE FROM admin_login_attempts WHERE attempt_id=$1::uuid", attemptID)
+	return err
 }
 
 func loginLockID(identifiers [][]byte) int64 {

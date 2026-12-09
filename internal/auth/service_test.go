@@ -2,6 +2,8 @@ package auth
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"testing"
 )
 
@@ -31,5 +33,33 @@ func TestVerifyCSRF(t *testing.T) {
 	}
 	if VerifyCSRF(session, "") {
 		t.Fatal("empty CSRF token was accepted")
+	}
+}
+
+func TestKDFConcurrencyLimit(t *testing.T) {
+	service := &Service{kdfSlots: make(chan struct{}, argonConcurrency)}
+	if err := service.acquireKDFSlot(context.Background()); err != nil {
+		t.Fatalf("first slot: %v", err)
+	}
+	if err := service.acquireKDFSlot(context.Background()); err != nil {
+		t.Fatalf("second slot: %v", err)
+	}
+	if err := service.acquireKDFSlot(context.Background()); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("third slot error = %v, want ErrRateLimited", err)
+	}
+	service.releaseKDFSlot()
+	if err := service.acquireKDFSlot(context.Background()); err != nil {
+		t.Fatalf("slot after release: %v", err)
+	}
+	service.releaseKDFSlot()
+	service.releaseKDFSlot()
+}
+
+func TestKDFConcurrencyLimitHonorsCanceledContext(t *testing.T) {
+	service := &Service{kdfSlots: make(chan struct{}, argonConcurrency)}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := service.acquireKDFSlot(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("acquire error = %v, want context.Canceled", err)
 	}
 }

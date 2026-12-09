@@ -24,6 +24,7 @@ type ConfigManagerService interface {
 
 type ConfigHandler struct {
 	Manager ConfigManagerService
+	Exports ConfigExportService
 }
 
 type configImportRequest struct {
@@ -36,6 +37,9 @@ func (h ConfigHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /admin/configs/{id}", h.update)
 	mux.HandleFunc("POST /admin/configs/import/preview", h.previewImport)
 	mux.HandleFunc("POST /admin/configs/import", h.importConfigs)
+	mux.HandleFunc("GET /admin/configs/{id}/versions", h.listVersions)
+	mux.HandleFunc("GET /admin/configs/{id}/versions/{version_id}/download", h.downloadVersion)
+	mux.HandleFunc("POST /admin/configs/export", h.exportLatest)
 }
 
 func (h ConfigHandler) list(w http.ResponseWriter, r *http.Request) {

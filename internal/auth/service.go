@@ -27,9 +27,9 @@ var (
 )
 
 const (
-	loginLimit       = 5
-	argonConcurrency = 2
-	sessionTTL       = 12 * time.Hour
+	loginLimit        = 5
+	argonConcurrency  = 2
+	sessionTTL        = 12 * time.Hour
 	bootstrapTokenTTL = 15 * time.Minute
 )
 

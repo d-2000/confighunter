@@ -136,7 +136,13 @@ func (h ProbeHandler) revoke(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusServiceUnavailable, "probe manager is unavailable")
 		return
 	}
-	tag, err := h.DB.Exec(r.Context(), "UPDATE probes SET status='disabled' WHERE id=$1::uuid AND status<>'disabled'", r.PathValue("id"))
+	tx, err := h.DB.Begin(r.Context())
+	if err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe could not be revoked")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	tag, err := tx.Exec(r.Context(), "UPDATE probes SET status='disabled' WHERE id=$1::uuid AND status<>'disabled'", r.PathValue("id"))
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe could not be revoked")
 		return
@@ -146,11 +152,19 @@ func (h ProbeHandler) revoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if session, ok := AdminSessionFromContext(r.Context()); ok {
-		_, _ = h.DB.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'probe.revoked',jsonb_build_object('probe_id',$2))", session.Username, r.PathValue("id"))
+		if _, err := tx.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'probe.revoked',jsonb_build_object('probe_id',$2))", session.Username, r.PathValue("id")); err != nil {
+			writeAuthError(w, http.StatusInternalServerError, "probe revocation audit failed")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeAuthError(w, http.StatusInternalServerError, "probe could not be revoked")
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// Probe row locks inside claim/result transactions serialize those writes with revocation.
 func probeBearerToken(r *http.Request) string {
 	value := strings.TrimSpace(r.Header.Get("Authorization"))
 	if !strings.HasPrefix(value, "Bearer ") {
@@ -187,9 +201,13 @@ func (h ProbeHandler) heartbeat(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusUnauthorized, "probe authentication required")
 		return
 	}
-	_, err := h.DB.Exec(r.Context(), "UPDATE probes SET status='active',last_seen_at=now() WHERE id=$1::uuid AND status<>'disabled'", id)
+	tag, err := h.DB.Exec(r.Context(), "UPDATE probes SET status='active',last_seen_at=now() WHERE id=$1::uuid AND status IN ('pending','active')", id)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe heartbeat failed")
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		writeAuthError(w, http.StatusUnauthorized, "probe is not active")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -208,6 +226,17 @@ func (h ProbeHandler) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	// Serialize claims with administrative revocation. A token authenticated
+	// before this transaction is not sufficient once the probe is disabled.
+	var probeStatus string
+	if err := tx.QueryRow(r.Context(), "SELECT status FROM probes WHERE id=$1::uuid FOR UPDATE", id).Scan(&probeStatus); err != nil {
+		writeAuthError(w, http.StatusUnauthorized, "probe authentication required")
+		return
+	}
+	if probeStatus != "active" {
+		writeAuthError(w, http.StatusUnauthorized, "active probe required")
+		return
+	}
 	// Recover this probe's expired leases before looking for new work. A task is
 	// retried until max_attempts, then its run is closed as failed.
 	_, err = tx.Exec(r.Context(), `WITH expired AS (
@@ -325,6 +354,14 @@ func (h ProbeHandler) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	// Lock the probe before the job so revocation and result submission have a
+	// single serialization point. If revocation commits first, no result lands.
+	var probeStatus string
+	err = tx.QueryRow(r.Context(), "SELECT status FROM probes WHERE id=$1::uuid FOR UPDATE", id).Scan(&probeStatus)
+	if err != nil || probeStatus != "active" {
+		writeAuthError(w, http.StatusUnauthorized, "active probe required")
+		return
+	}
 	var configID, runID string
 	err = tx.QueryRow(r.Context(), `SELECT payload->>'config_id',payload->>'test_run_id' FROM jobs
 		WHERE id=$1::uuid AND probe_id=$2::uuid AND queue_name='probe' AND job_type='probe_tcp'

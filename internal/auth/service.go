@@ -27,9 +27,10 @@ var (
 )
 
 const (
-	loginLimit       = 5
-	argonConcurrency = 2
-	sessionTTL       = 12 * time.Hour
+	loginLimit        = 5
+	argonConcurrency  = 2
+	sessionTTL        = 12 * time.Hour
+	bootstrapTokenTTL = 15 * time.Minute
 )
 
 type Service struct {
@@ -44,6 +45,7 @@ type BootstrapResult struct {
 	Username        string
 	ProvisioningURI string
 	BootstrapToken  string
+	ExpiresAt       time.Time
 }
 
 type LoginResult struct {
@@ -123,6 +125,18 @@ func (s *Service) Bootstrap(ctx context.Context, username, password string) (Boo
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(0x434841444D494E31)); err != nil {
 		return BootstrapResult{}, fmt.Errorf("auth: lock bootstrap: %w", err)
 	}
+	// Expired, incomplete bootstrap records must not permanently block
+	// first-admin recovery. The advisory lock serializes this cleanup with
+	// every concurrent Bootstrap attempt. Confirmed and active records remain.
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM admin_users
+		WHERE disabled_at IS NULL
+			AND totp_enabled_at IS NULL
+			AND bootstrap_token_hash IS NOT NULL
+			AND bootstrap_expires_at IS NOT NULL
+			AND bootstrap_expires_at <= now()`); err != nil {
+		return BootstrapResult{}, fmt.Errorf("auth: remove expired bootstrap: %w", err)
+	}
 	var count int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM admin_users WHERE disabled_at IS NULL").Scan(&count); err != nil {
 		return BootstrapResult{}, fmt.Errorf("auth: check existing administrator: %w", err)
@@ -130,18 +144,20 @@ func (s *Service) Bootstrap(ctx context.Context, username, password string) (Boo
 	if count != 0 {
 		return BootstrapResult{}, ErrAlreadySetup
 	}
-	_, err = tx.Exec(ctx, `
+	var expiresAt time.Time
+	err = tx.QueryRow(ctx, `
 		INSERT INTO admin_users
-			(id, username, password_hash, totp_secret_ciphertext, totp_key_id, bootstrap_token_hash)
-		VALUES ($1::uuid, $2, $3, $4, $5, $6)`,
-		adminID, username, passwordHash, ciphertext, s.envelope.KeyID(), tokenHash)
+			(id, username, password_hash, totp_secret_ciphertext, totp_key_id, bootstrap_token_hash, bootstrap_expires_at)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, now() + ($7 * interval '1 second'))
+		RETURNING bootstrap_expires_at`,
+		adminID, username, passwordHash, ciphertext, s.envelope.KeyID(), tokenHash, int64(bootstrapTokenTTL/time.Second)).Scan(&expiresAt)
 	if err != nil {
 		return BootstrapResult{}, fmt.Errorf("auth: create administrator: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return BootstrapResult{}, fmt.Errorf("auth: commit bootstrap: %w", err)
 	}
-	return BootstrapResult{Username: username, ProvisioningURI: provisioningURI, BootstrapToken: bootstrapToken}, nil
+	return BootstrapResult{Username: username, ProvisioningURI: provisioningURI, BootstrapToken: bootstrapToken, ExpiresAt: expiresAt.UTC()}, nil
 }
 
 // ConfirmSetup atomically consumes the one-time bootstrap token, enables TOTP,
@@ -162,7 +178,8 @@ func (s *Service) ConfirmSetup(ctx context.Context, token, code string) ([]strin
 	err = tx.QueryRow(ctx, `
 		SELECT id::text, totp_secret_ciphertext, totp_key_id
 		FROM admin_users
-		WHERE bootstrap_token_hash=$1 AND totp_enabled_at IS NULL AND disabled_at IS NULL
+		WHERE bootstrap_token_hash=$1 AND bootstrap_expires_at > now()
+			AND totp_enabled_at IS NULL AND disabled_at IS NULL
 		FOR UPDATE`, tokenHash[:]).Scan(&adminID, &ciphertext, &keyID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrInvalidSetup
@@ -184,7 +201,8 @@ func (s *Service) ConfirmSetup(ctx context.Context, token, code string) ([]strin
 	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE admin_users
-		SET bootstrap_token_hash=NULL, totp_enabled_at=now(), totp_last_used_step=$2, updated_at=now()
+		SET bootstrap_token_hash=NULL, bootstrap_expires_at=NULL,
+			totp_enabled_at=now(), totp_last_used_step=$2, updated_at=now()
 		WHERE id=$1::uuid AND bootstrap_token_hash=$3 AND totp_enabled_at IS NULL`,
 		adminID, step, tokenHash[:])
 	if err != nil {

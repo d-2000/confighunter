@@ -2,11 +2,13 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -158,4 +160,218 @@ func TestAdministratorAuthenticationLifecyclePostgres(t *testing.T) {
 	if _, err := service.Login(ctx, username, password, "000000", remote); !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("login after five failures error = %v, want ErrRateLimited", err)
 	}
+}
+
+func TestBootstrapAndEnrollmentAreSingleUseUnderConcurrency(t *testing.T) {
+	db := authIntegrationDB(t)
+	ctx := context.Background()
+	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("r", 32)))
+	envelope, err := pipeline.NewEnvelope("auth-race-key", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(db, envelope, "ConfigHunter Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const username = "race-admin"
+	const password = "race-password-with-enough-entropy"
+	type bootstrapOutcome struct {
+		result BootstrapResult
+		err    error
+	}
+	start := make(chan struct{})
+	outcomes := make(chan bootstrapOutcome, 2)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			result, err := service.Bootstrap(ctx, username, password)
+			outcomes <- bootstrapOutcome{result: result, err: err}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(outcomes)
+
+	var bootstrap BootstrapResult
+	successes, alreadySetup := 0, 0
+	for outcome := range outcomes {
+		switch {
+		case outcome.err == nil:
+			successes++
+			bootstrap = outcome.result
+		case errors.Is(outcome.err, ErrAlreadySetup):
+			alreadySetup++
+		default:
+			t.Fatalf("concurrent Bootstrap returned unexpected error: %v", outcome.err)
+		}
+	}
+	if successes != 1 || alreadySetup != 1 {
+		t.Fatalf("concurrent Bootstrap outcomes: success=%d already-setup=%d; want 1/1", successes, alreadySetup)
+	}
+	if time.Until(bootstrap.ExpiresAt) <= 0 || time.Until(bootstrap.ExpiresAt) > bootstrapTokenTTL {
+		t.Fatalf("bootstrap expiry is outside configured window: %s", bootstrap.ExpiresAt)
+	}
+
+	provisioning, err := url.Parse(bootstrap.ProvisioningURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := decodeTOTPSecret(provisioning.Query().Get("secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := totpCode(secret, time.Now().Unix()/30+1)
+	type confirmOutcome struct {
+		codes []string
+		err   error
+	}
+	confirmStart := make(chan struct{})
+	confirmOutcomes := make(chan confirmOutcome, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-confirmStart
+			codes, err := service.ConfirmSetup(ctx, bootstrap.BootstrapToken, code)
+			confirmOutcomes <- confirmOutcome{codes: codes, err: err}
+		}()
+	}
+	close(confirmStart)
+	wg.Wait()
+	close(confirmOutcomes)
+
+	confirmSuccesses, invalidSetup := 0, 0
+	var recoveryCodes []string
+	for outcome := range confirmOutcomes {
+		switch {
+		case outcome.err == nil:
+			confirmSuccesses++
+			recoveryCodes = outcome.codes
+		case errors.Is(outcome.err, ErrInvalidSetup):
+			invalidSetup++
+		default:
+			t.Fatalf("concurrent ConfirmSetup returned unexpected error: %v", outcome.err)
+		}
+	}
+	if confirmSuccesses != 1 || invalidSetup != 1 || len(recoveryCodes) != 10 {
+		t.Fatalf("concurrent ConfirmSetup outcomes: success=%d invalid=%d recovery-codes=%d; want 1/1/10",
+			confirmSuccesses, invalidSetup, len(recoveryCodes))
+	}
+
+	type loginOutcome struct {
+		result LoginResult
+		err    error
+	}
+	loginStart := make(chan struct{})
+	loginOutcomes := make(chan loginOutcome, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-loginStart
+			result, err := service.Login(ctx, username, password, recoveryCodes[0], "192.0.2.90:40000")
+			loginOutcomes <- loginOutcome{result: result, err: err}
+		}()
+	}
+	close(loginStart)
+	wg.Wait()
+	close(loginOutcomes)
+
+	loginSuccesses, unauthenticated := 0, 0
+	var successfulLogin LoginResult
+	for outcome := range loginOutcomes {
+		switch {
+		case outcome.err == nil:
+			loginSuccesses++
+			successfulLogin = outcome.result
+		case errors.Is(outcome.err, ErrUnauthenticated):
+			unauthenticated++
+		default:
+			t.Fatalf("concurrent recovery-code login returned unexpected error: %v", outcome.err)
+		}
+	}
+	if loginSuccesses != 1 || unauthenticated != 1 {
+		t.Fatalf("concurrent recovery-code outcomes: success=%d unauthenticated=%d; want 1/1",
+			loginSuccesses, unauthenticated)
+	}
+
+	if _, err := service.Authenticate(ctx, successfulLogin.SessionToken); err != nil {
+		t.Fatalf("newly created session did not authenticate: %v", err)
+	}
+	if _, err := db.Exec(ctx, "UPDATE admin_sessions SET expires_at=now() WHERE token_hash=$1",
+		mustTokenDigest(t, successfulLogin.SessionToken)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Authenticate(ctx, successfulLogin.SessionToken); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expired session authentication error = %v, want ErrUnauthenticated", err)
+	}
+}
+
+func TestExpiredBootstrapTokenCannotConfirmSetup(t *testing.T) {
+	db := authIntegrationDB(t)
+	ctx := context.Background()
+	key := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("e", 32)))
+	envelope, err := pipeline.NewEnvelope("auth-expiry-key", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(db, envelope, "ConfigHunter Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bootstrap, err := service.Bootstrap(ctx, "expiry-admin", "expiry-password-with-entropy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "UPDATE admin_users SET bootstrap_expires_at=now()-interval '1 second' WHERE username=$1", bootstrap.Username); err != nil {
+		t.Fatal(err)
+	}
+	provisioning, err := url.Parse(bootstrap.ProvisioningURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := decodeTOTPSecret(provisioning.Query().Get("secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := totpCode(secret, time.Now().Unix()/30+1)
+	if _, err := service.ConfirmSetup(ctx, bootstrap.BootstrapToken, code); !errors.Is(err, ErrInvalidSetup) {
+		t.Fatalf("expired bootstrap token error = %v, want ErrInvalidSetup", err)
+	}
+
+	// An expired, unconfirmed record must not permanently lock out bootstrap.
+	restarted, err := service.Bootstrap(ctx, bootstrap.Username, "replacement-password-with-entropy")
+	if err != nil {
+		t.Fatalf("Bootstrap after expired enrollment: %v", err)
+	}
+	if restarted.BootstrapToken == bootstrap.BootstrapToken {
+		t.Fatal("restarted bootstrap reused the expired token")
+	}
+	if _, err := service.Bootstrap(ctx, bootstrap.Username, "another-password-with-entropy"); !errors.Is(err, ErrAlreadySetup) {
+		t.Fatalf("second active Bootstrap error = %v, want ErrAlreadySetup", err)
+	}
+
+	newProvisioning, err := url.Parse(restarted.ProvisioningURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newSecret, err := decodeTOTPSecret(newProvisioning.Query().Get("secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newCode := totpCode(newSecret, time.Now().Unix()/30+1)
+	if _, err := service.ConfirmSetup(ctx, restarted.BootstrapToken, newCode); err != nil {
+		t.Fatalf("ConfirmSetup after bootstrap recovery: %v", err)
+	}
+}
+
+func mustTokenDigest(t *testing.T, token string) []byte {
+	t.Helper()
+	digest := sha256.Sum256([]byte(token))
+	return digest[:]
 }

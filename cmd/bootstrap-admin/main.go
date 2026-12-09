@@ -77,6 +77,7 @@ func run() error {
 	fmt.Println("Administrator created. This setup token is displayed only once.")
 	fmt.Println("Username:", result.Username)
 	fmt.Println("Bootstrap token:", result.BootstrapToken)
+	fmt.Println("Bootstrap token expires at (UTC):", result.ExpiresAt.Format(time.RFC3339))
 	fmt.Println("TOTP provisioning URI:")
 	fmt.Println(result.ProvisioningURI)
 	provisioning, err := url.Parse(result.ProvisioningURI)

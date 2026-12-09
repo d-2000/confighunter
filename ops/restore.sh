@@ -24,6 +24,7 @@ age -d -o "$payload" "$bundle"
 test -s "$payload"
 echo "[2/6] Validating archive entries, checksums, and keyring"
 entries="$(tar -tzf "$payload")"
+[[ "$(wc -l <<<"$entries")" -eq 4 ]] || { echo "Archive must contain exactly four entries" >&2; exit 1; }
 while IFS= read -r entry; do
   case "$entry" in database.dump|keyring.json|README.txt|SHA256SUMS) ;; *) echo "Unexpected or unsafe archive entry: $entry" >&2; exit 1 ;; esac
 done <<<"$entries"
@@ -46,10 +47,10 @@ echo "[5/6] Installing recovered keyring without overwriting existing files"
 install -d -m 700 "$(dirname "$keyring_destination")"
 install -m 600 "$tmp/unpacked/keyring.json" "$keyring_destination"
 echo "[6/6] Verifying every restored encrypted Config version"
-url_no_query="\${production_url%%\\?*}"
+url_no_query="${production_url%%\?*}"
 query=""
-if [[ "$production_url" == *\\?* ]]; then query="? \${production_url#*\\?}"; fi
-url_prefix="\${url_no_query%/*}"
+if [[ "$production_url" == *\?* ]]; then query="? ${production_url#*\?}"; fi
+url_prefix="${url_no_query%/*}"
 [[ "$url_prefix" != "$url_no_query" ]] || { echo "Cannot derive restore DATABASE_URL safely" >&2; exit 1; }
 restore_url="$url_prefix/$target_db$query"
 DATABASE_URL="$restore_url" CONFIG_ENCRYPTION_ACTIVE_KEY_ID="$active_key_id" docker compose run --rm --no-deps --user 0:0 \\

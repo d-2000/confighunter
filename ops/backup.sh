@@ -5,11 +5,11 @@ command -v docker >/dev/null || { echo "docker is required" >&2; exit 1; }
 command -v age >/dev/null || { echo "age is required" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 command -v sha256sum >/dev/null || { echo "sha256sum is required" >&2; exit 1; }
-state_home="\${XDG_STATE_HOME:-\${HOME:?HOME must be set}/.local/state}"
-backup_dir="\${BACKUP_DIR:-$state_home/confighunter/backups}"
+state_home="${XDG_STATE_HOME:-${HOME:?HOME must be set}/.local/state}"
+backup_dir="${BACKUP_DIR:-$state_home/confighunter/backups}"
 case "$backup_dir" in /*) ;; *) echo "BACKUP_DIR must be absolute" >&2; exit 1 ;; esac
 mkdir -p -- "$backup_dir"; chmod 700 "$backup_dir"; backup_dir="$(realpath -e -- "$backup_dir")"
-if [[ -n "\${GITHUB_WORKSPACE:-}" && "$backup_dir/" == "$(realpath -e "$GITHUB_WORKSPACE")/"* ]]; then
+if [[ -n "${GITHUB_WORKSPACE:-}" && "$backup_dir/" == "$(realpath -e "$GITHUB_WORKSPACE")/"* ]]; then
   echo "Backup directory must be outside the repository checkout" >&2; exit 1
 fi
 if [[ "$(stat -c '%a' "$backup_dir")" != "700" || "$(stat -c '%u' "$backup_dir")" != "$(id -u)" ]]; then
@@ -21,7 +21,8 @@ database_name="$(jq -er '.services.postgres.environment.POSTGRES_DB' <<<"$compos
 if [[ "$keyring_source" != /* || ! -f "$keyring_source" || -L "$keyring_source" ]]; then
   echo "Configured keyring must be an absolute regular non-symlink file" >&2; exit 1
 fi
-if (( $(stat -c '%a' "$keyring_source") & 0022 )); then
+keyring_mode="$(stat -c '%a' "$keyring_source")"
+if (( (8#$keyring_mode & 8#22) != 0 )); then
   echo "Keyring must not be writable by group or others" >&2; exit 1
 fi
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"

@@ -20,7 +20,7 @@ var ErrInvalidExportRequest = errors.New("configmanager: invalid export request"
 
 type ConfigVersion struct {
 	ID          string    `json:"id"`
-	VersionHash string   `json:"version_hash"`
+	VersionHash string    `json:"version_hash"`
 	CreatedAt   time.Time `json:"created_at"`
 	FirstSeenAt time.Time `json:"first_seen_at"`
 	LastSeenAt  time.Time `json:"last_seen_at"`

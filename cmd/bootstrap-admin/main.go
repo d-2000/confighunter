@@ -39,9 +39,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("load encryption keyring: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	db, err := storage.Open(ctx, cfg.DatabaseURL, cfg.DatabaseMaxConns, cfg.DatabaseMinConns, cfg.DatabaseConnectTTL)
+	dbOpenCtx, cancelDBOpen := context.WithTimeout(context.Background(), time.Minute)
+	db, err := storage.Open(dbOpenCtx, cfg.DatabaseURL, cfg.DatabaseMaxConns, cfg.DatabaseMinConns, cfg.DatabaseConnectTTL)
+	cancelDBOpen()
 	if err != nil {
 		return err
 	}
@@ -69,7 +69,9 @@ func run() error {
 	if password != confirm {
 		return errors.New("passwords do not match")
 	}
-	result, err := service.Bootstrap(ctx, username, password)
+	bootstrapCtx, cancelBootstrap := context.WithTimeout(context.Background(), time.Minute)
+	defer cancelBootstrap()
+	result, err := service.Bootstrap(bootstrapCtx, username, password)
 	if err != nil {
 		return err
 	}

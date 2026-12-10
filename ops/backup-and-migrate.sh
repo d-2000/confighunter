@@ -52,7 +52,7 @@ docker compose exec -T postgres sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRE
 test -s "$backup_tmp"
 
 echo "[3/4] Verifying backup archive"
-docker compose exec -T postgres pg_restore --list - < "$backup_tmp" >/dev/null
+docker compose exec -T postgres pg_restore --list < "$backup_tmp" >/dev/null
 mv -- "$backup_tmp" "$backup_file"
 
 echo "[4/4] Applying migrations"

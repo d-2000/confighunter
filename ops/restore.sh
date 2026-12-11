@@ -35,7 +35,7 @@ mkdir "$tmp/unpacked"
 tar -xzf "$payload" -C "$tmp/unpacked" --no-same-owner --no-same-permissions
 (cd "$tmp/unpacked" && sha256sum -c SHA256SUMS)
 bash ./ops/validate-keyring.sh "$tmp/unpacked/keyring.json"
-docker compose --profile ops exec -T postgres pg_restore --list - < "$tmp/unpacked/database.dump" >/dev/null
+docker compose --profile ops exec -T postgres pg_restore --list < "$tmp/unpacked/database.dump" >/dev/null
 echo "[3/6] Confirming target database exists and is empty"
 exists="$(docker compose --profile ops exec -T postgres psql -U confighunter -d postgres -Atqc "SELECT COALESCE(pg_get_userbyid(datdba), '') FROM pg_database WHERE datname='$target_db'")"
 [[ "$exists" == "confighunter" ]] || { echo "Restore database must exist and be owned by confighunter" >&2; exit 1; }

@@ -34,7 +34,7 @@ done
 mkdir "$tmp/unpacked"
 tar -xzf "$payload" -C "$tmp/unpacked" --no-same-owner --no-same-permissions
 (cd "$tmp/unpacked" && sha256sum -c SHA256SUMS)
-jq -e 'type == "object" and length > 0 and all(to_entries[]; (.key|length)>0 and (.value|type)=="string" and ((.value|@base64d|length)==32))' "$tmp/unpacked/keyring.json" >/dev/null
+bash ./ops/validate-keyring.sh "$tmp/unpacked/keyring.json"
 docker compose exec -T postgres pg_restore --list - < "$tmp/unpacked/database.dump" >/dev/null
 echo "[3/6] Confirming target database exists and is empty"
 exists="$(docker compose exec -T postgres psql -U confighunter -d postgres -Atqc "SELECT COALESCE(pg_get_userbyid(datdba), '') FROM pg_database WHERE datname='$target_db'")"

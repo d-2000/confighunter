@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -80,6 +81,10 @@ func requiresCSRF(method string) bool {
 	}
 }
 
+// requestOriginAllowed accepts HTTPS origins in production. The only HTTP
+// exception is a same-origin request whose browser-facing host and TCP peer
+// are both loopback addresses. This supports an SSH local-forwarded admin UI
+// without trusting X-Forwarded-* headers or weakening remote-origin checks.
 func requestOriginAllowed(r *http.Request, requireHTTPS bool) bool {
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
@@ -93,8 +98,27 @@ func requestOriginAllowed(r *http.Request, requireHTTPS bool) bool {
 	if !strings.EqualFold(parsed.Host, r.Host) {
 		return false
 	}
-	if requireHTTPS {
-		return parsed.Scheme == "https"
+	if parsed.Scheme == "https" {
+		return true
 	}
-	return parsed.Scheme == "http" || parsed.Scheme == "https"
+	if parsed.Scheme != "http" {
+		return false
+	}
+	if !requireHTTPS {
+		return true
+	}
+	return isLoopbackHTTPRequest(r, parsed)
+}
+
+func isLoopbackHTTPRequest(r *http.Request, origin *url.URL) bool {
+	hostIP := net.ParseIP(origin.Hostname())
+	if hostIP == nil || !hostIP.IsLoopback() {
+		return false
+	}
+	peer := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(peer); err == nil {
+		peer = host
+	}
+	peerIP := net.ParseIP(strings.Trim(peer, "[]"))
+	return peerIP != nil && peerIP.IsLoopback()
 }

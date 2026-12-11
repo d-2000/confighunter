@@ -1,11 +1,146 @@
 <!doctype html>
-<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ConfigHunter</title><link rel="stylesheet" href="/assets/app.css"><script src="/assets/app.js" defer></script><script src="/assets/config-export.js" defer></script></head>
-<body><header><b>ConfigHunter</b><span id="who"></span><button id="logout" hidden>خروج</button></header><main>
-<section id="login"><h1>ورود مدیر</h1><p id="auth-notice" role="status" aria-live="polite"></p><form id="login-form"><label>نام کاربری<input name="username" autocomplete="username" required></label><label>گذرواژه<input name="password" type="password" autocomplete="current-password" required></label><label>کد TOTP یا بازیابی (TOTP / Recovery Code)<input name="code" required></label><button>ورود</button></form>
-<details><summary>تأیید راه‌اندازی اولیه</summary><p>مدیر اولیه را با دستور bootstrap-admin در ترمینال محلی ایجاد کنید. کلید محرمانه (TOTP Secret) را فقط در برنامه Authenticator ثبت کنید؛ آن را در کادرهای این فرم وارد نکنید. توکن راه‌اندازی (Bootstrap Token) و کد شش‌رقمی (TOTP Code) دو مقدار جداگانه‌اند.</p><form id="setup-form"><label>توکن راه‌اندازی (Bootstrap Token)<input name="bootstrap_token" required minlength="32"></label><label>کد شش‌رقمی (TOTP Code)<input name="code" required minlength="6" maxlength="6"></label><button>فعال‌سازی TOTP</button></form><pre id="recovery" hidden></pre></details></section>
-<section id="console" hidden><nav><button data-tab="overview">نمای کلی</button><button data-tab="sources">منابع</button><button data-tab="configs">کانفیگ‌ها</button><button data-tab="telegram">تلگرام</button><button data-tab="jobs">کارها</button></nav><p id="notice" role="status"></p>
-<section id="overview" class="view"><h1>وضعیت</h1><div id="metrics"></div></section>
-<section id="sources" class="view" hidden><h1>منابع</h1><form id="source-add"><label>نوع<select name="type"><option>web</option><option>github</option><option>telegram</option><option>manual</option></select></label><label>URL<input name="url" type="url" required></label><label>نام<input name="name"></label><button>افزودن</button></form><form id="source-batch"><h2>ورود گروهی</h2><label>نوع<select name="type"><option>web</option><option>github</option></select></label><label>URLها، هرکدام در یک خط<textarea name="content" required></textarea></label><button type="button" id="source-preview">پیش‌نمایش</button><pre id="source-report"></pre><button id="source-import" disabled>تأیید ثبت</button></form><div id="sources-table"></div></section>
-<section id="configs" class="view" hidden><h1>کانفیگ‌ها</h1><form id="config-batch"><label>متن Subscription یا کانفیگ‌ها<textarea name="content" required></textarea></label><button type="button" id="config-preview">پیش‌نمایش</button><pre id="config-report"></pre><button id="config-import" disabled>تأیید ورود خصوصی</button></form><div id="configs-table"></div><section id="benchmark-results" hidden></section></section>
-<section id="telegram" class="view" hidden><h1>کانال‌های تلگرام</h1><form id="telegram-add"><label>Chat ID<input name="chat_id" required></label><label>Username<input name="username" required></label><label>عنوان<input name="title"></label><button>افزودن</button></form><div id="telegram-table"></div></section>
-<section id="jobs" class="view" hidden><h1>صف کارها</h1><div id="jobs-table"></div></section></section></main></body></html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>ConfigHunter | مدیریت</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/app.js" defer></script>
+  <script src="/assets/config-export.js" defer></script>
+</head>
+<body>
+  <div class="app-frame">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="ConfigHunter">
+        <span class="brand-mark">CH</span>
+        <span class="brand-copy"><strong>ConfigHunter</strong><small>CONTROL CENTER</small></span>
+      </a>
+      <div class="topbar-meta">
+        <span class="system-status"><i></i> پنل مدیریت داخلی</span>
+        <span id="who" class="user-name"></span>
+        <button id="logout" class="button button-quiet" hidden>خروج</button>
+      </div>
+    </header>
+
+    <section id="login" class="login-layout">
+      <div class="login-aside">
+        <span class="eyebrow">CONFIGHUNTER / ADMIN</span>
+        <h1>مدیریت هوشمند کانفیگ‌ها</h1>
+        <p>کشف، سازمان‌دهی و ارزیابی منابع اتصال در یک محیط امن و یکپارچه.</p>
+        <div class="login-aside-foot"><span class="status-dot"></span> دسترسی محدود به مدیران مجاز</div>
+      </div>
+      <div class="login-card">
+        <div class="section-kicker">احراز هویت</div>
+        <h2>ورود به پنل</h2>
+        <p class="muted">برای ادامه، اطلاعات حساب مدیر و کد تأیید دومرحله‌ای را وارد کنید.</p>
+        <p id="auth-notice" class="notice" role="status" aria-live="polite"></p>
+        <form id="login-form" class="form-stack">
+          <label>نام کاربری<input name="username" autocomplete="username" required placeholder="نام کاربری"></label>
+          <label>گذرواژه<input name="password" type="password" autocomplete="current-password" required placeholder="گذرواژه"></label>
+          <label>کد تأیید دومرحله‌ای<input name="code" inputmode="numeric" autocomplete="one-time-code" required placeholder="TOTP یا Recovery Code"></label>
+          <button class="button button-primary button-wide">ورود امن</button>
+        </form>
+        <details class="setup-details">
+          <summary>راه‌اندازی اولیه مدیر</summary>
+          <p class="muted">مدیر اولیه را با دستور bootstrap-admin در ترمینال ایجاد کنید. کلید محرمانه TOTP را فقط در برنامه Authenticator ثبت کنید.</p>
+          <form id="setup-form" class="form-stack">
+            <label>توکن راه‌اندازی<input name="bootstrap_token" required minlength="32" autocomplete="off"></label>
+            <label>کد شش‌رقمی<input name="code" required minlength="6" maxlength="6" inputmode="numeric"></label>
+            <button class="button button-secondary">فعال‌سازی TOTP</button>
+          </form>
+          <pre id="recovery" class="recovery-box" hidden></pre>
+        </details>
+      </div>
+    </section>
+
+    <section id="console" class="console-layout" hidden>
+      <aside class="sidebar">
+        <div class="sidebar-label">فضای کاری</div>
+        <nav class="side-nav" aria-label="بخش‌های پنل">
+          <button data-tab="overview" class="nav-item active"><span class="nav-icon">⌂</span> نمای کلی</button>
+          <button data-tab="sources" class="nav-item"><span class="nav-icon">◎</span> منابع</button>
+          <button data-tab="configs" class="nav-item"><span class="nav-icon">◇</span> کانفیگ‌ها</button>
+          <button data-tab="telegram" class="nav-item"><span class="nav-icon">↗</span> تلگرام</button>
+          <button data-tab="jobs" class="nav-item"><span class="nav-icon">≡</span> صف کارها</button>
+        </nav>
+        <div class="sidebar-foot">
+          <span class="status-dot"></span>
+          <div><strong>حالت داخلی</strong><small>اجرای کانفیگ غیرفعال است</small></div>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <div class="workspace-heading">
+          <div><div class="section-kicker">WORKSPACE / ADMINISTRATION</div><h1>مرکز مدیریت</h1><p class="muted">نمای کلی وضعیت و عملیات سامانه</p></div>
+          <div class="heading-chip"><span class="status-dot"></span> اتصال امن مدیریتی</div>
+        </div>
+        <p id="notice" class="notice notice-global" role="status" aria-live="polite"></p>
+
+        <section id="overview" class="view panel-view">
+          <div class="view-heading"><div><h2>نمای کلی</h2><p class="muted">خلاصه وضعیت داده‌های ثبت‌شده در سامانه</p></div></div>
+          <div id="metrics" class="metric-grid"></div>
+          <div class="content-card welcome-card">
+            <div><span class="eyebrow">CONFIGHUNTER</span><h3>مدیریت منابع تا ارزیابی کانفیگ‌ها</h3><p class="muted">از منوی کناری برای مدیریت منابع، ورود خصوصی کانفیگ‌ها، کانال‌های تلگرام و پیگیری کارها استفاده کنید.</p></div>
+            <div class="welcome-symbol">CH</div>
+          </div>
+        </section>
+
+        <section id="sources" class="view panel-view" hidden>
+          <div class="view-heading"><div><h2>منابع</h2><p class="muted">مدیریت منابع عمومی و دستی کشف کانفیگ</p></div></div>
+          <div class="content-card">
+            <h3>افزودن منبع</h3>
+            <form id="source-add" class="form-grid">
+              <label>نوع منبع<select name="type"><option>web</option><option>github</option><option>telegram</option><option>manual</option></select></label>
+              <label class="field-grow">نشانی منبع<input name="url" type="url" required placeholder="https://..."></label>
+              <label>نام نمایشی<input name="name" placeholder="اختیاری"></label>
+              <div class="form-action"><button class="button button-primary">افزودن منبع</button></div>
+            </form>
+          </div>
+          <div class="content-card">
+            <h3>ورود گروهی منابع</h3>
+            <form id="source-batch" class="form-stack">
+              <label>نوع منبع<select name="type"><option>web</option><option>github</option></select></label>
+              <label>نشانی‌ها <span class="muted-inline">هر نشانی در یک خط</span><textarea name="content" required rows="5" placeholder="https://github.com/..."></textarea></label>
+              <div class="button-row"><button type="button" id="source-preview" class="button button-secondary">پیش‌نمایش</button><button id="source-import" class="button button-primary" disabled>تأیید و ثبت منابع</button></div>
+              <pre id="source-report" class="report-box" hidden></pre>
+            </form>
+          </div>
+          <div class="content-card"><h3>فهرست منابع ثبت‌شده</h3><div id="sources-table"></div></div>
+        </section>
+
+        <section id="configs" class="view panel-view" hidden>
+          <div class="view-heading"><div><h2>کانفیگ‌ها</h2><p class="muted">ورود، نسخه‌بندی و مدیریت خصوصی کانفیگ‌ها</p></div><span class="pill pill-neutral">اجرای کانفیگ غیرفعال</span></div>
+          <div class="content-card import-card">
+            <h3>ورود کانفیگ یا Subscription</h3>
+            <p class="muted">محتوای ورودی ابتدا فقط تحلیل می‌شود. تا زمان تأیید نهایی، داده‌ای در پایگاه‌داده ذخیره نخواهد شد.</p>
+            <form id="config-batch" class="form-stack">
+              <label>متن Subscription یا کانفیگ‌ها<textarea name="content" required rows="7" spellcheck="false" dir="auto" placeholder="vless://..."></textarea></label>
+              <div class="button-row"><button type="button" id="config-preview" class="button button-secondary">بررسی و پیش‌نمایش</button><button id="config-import" class="button button-primary" disabled>تأیید ورود خصوصی</button></div>
+              <pre id="config-report" class="report-box" hidden></pre>
+            </form>
+          </div>
+          <div class="content-card"><h3>فهرست کانفیگ‌ها</h3><div id="configs-table"></div></div>
+          <section id="benchmark-results" class="content-card" hidden></section>
+        </section>
+
+        <section id="telegram" class="view panel-view" hidden>
+          <div class="view-heading"><div><h2>کانال‌های تلگرام</h2><p class="muted">ثبت و مدیریت کانال‌های مجاز برای دریافت داده</p></div></div>
+          <div class="content-card"><h3>افزودن کانال</h3><form id="telegram-add" class="form-grid">
+            <label>Chat ID<input name="chat_id" required inputmode="numeric"></label>
+            <label>Username<input name="username" required placeholder="@channel"></label>
+            <label>عنوان<input name="title" placeholder="اختیاری"></label>
+            <div class="form-action"><button class="button button-primary">افزودن کانال</button></div>
+          </form></div>
+          <div class="content-card"><h3>فهرست کانال‌ها</h3><div id="telegram-table"></div></div>
+        </section>
+
+        <section id="jobs" class="view panel-view" hidden>
+          <div class="view-heading"><div><h2>صف کارها</h2><p class="muted">وضعیت و سابقه پردازش‌های سامانه</p></div></div>
+          <div class="content-card"><div id="jobs-table"></div></div>
+        </section>
+      </main>
+    </section>
+  </div>
+</body>
+</html>

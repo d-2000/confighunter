@@ -24,13 +24,9 @@ GRANT CONNECT ON DATABASE confighunter TO confighunter_app;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 REVOKE CREATE ON SCHEMA public FROM confighunter_app;
 GRANT USAGE ON SCHEMA public TO confighunter_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO confighunter_app;
-GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO confighunter_app;
-
-ALTER DEFAULT PRIVILEGES FOR ROLE confighunter IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO confighunter_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE confighunter IN SCHEMA public
-  GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO confighunter_app;
+-- Table and sequence grants are defined only by versioned SQL migrations.
+-- Keeping bootstrap limited to role/schema setup prevents it from restoring
+-- broad DML grants after a privilege-hardening migration.
 SQL
 
 echo "Restricted database role confighunter_app is ready."

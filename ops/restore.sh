@@ -49,7 +49,7 @@ install -m 600 "$tmp/unpacked/keyring.json" "$keyring_destination"
 echo "[6/6] Verifying every restored encrypted Config version"
 url_no_query="${production_url%%\?*}"
 query=""
-if [[ "$production_url" == *\?* ]]; then query="?\${production_url#*\?}"; fi
+if [[ "$production_url" == *\?* ]]; then query="?${production_url#*\?}"; fi
 url_prefix="${url_no_query%/*}"
 [[ "$url_prefix" != "$url_no_query" ]] || { echo "Cannot derive restore DATABASE_URL safely" >&2; exit 1; }
 restore_url="$url_prefix/$target_db$query"

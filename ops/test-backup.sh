@@ -21,8 +21,7 @@ case "$*" in
     cat "$COMPOSE_FIXTURE"
     ;;
   *"exec -T server cat /run/secrets/config-encryption-keys.json"*)
-    destination="${@: -1}"
-    cp -- "$KEYRING_FIXTURE" "$destination"
+    cat "$KEYRING_FIXTURE"
     ;;
   *"pg_isready"*)
     exit 0

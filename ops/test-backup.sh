@@ -20,7 +20,7 @@ case "$*" in
   "compose config --format json")
     cat "$COMPOSE_FIXTURE"
     ;;
-  *"exec -T server cat /run/secrets/config-encryption-keys.json"*)
+  *"exec -T server /app/export-keyring"*)
     cat "$KEYRING_FIXTURE"
     ;;
   *"pg_isready"*)

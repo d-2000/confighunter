@@ -268,6 +268,32 @@ jobs:
           echo "Runtime database role DDL denial verified"
           docker compose down -v
           exit 0
+      - name: Validate keyring decoded byte lengths
+        run: |
+          test_dir="$(mktemp -d)"
+          trap 'rm -rf "$test_dir"' EXIT
+          python3 - "$test_dir" <<'PY'
+          import base64
+          import json
+          import pathlib
+          import sys
+
+          root = pathlib.Path(sys.argv[1])
+          binary_key = bytes([0xff, 0xfe]) + bytes(range(30))
+          assert len(binary_key) == 32
+          (root / "valid.json").write_text(json.dumps({"ci-key": base64.b64encode(binary_key).decode("ascii")}))
+          (root / "short.json").write_text(json.dumps({"ci-key": base64.b64encode(b"too-short").decode("ascii")}))
+          (root / "malformed.json").write_text(json.dumps({"ci-key": "not-valid-base64!"}))
+          PY
+          bash ops/validate-keyring.sh "$test_dir/valid.json"
+          if bash ops/validate-keyring.sh "$test_dir/short.json"; then
+            echo "Keyring validator accepted a key shorter than 32 bytes"
+            exit 1
+          fi
+          if bash ops/validate-keyring.sh "$test_dir/malformed.json"; then
+            echo "Keyring validator accepted malformed Base64"
+            exit 1
+          fi
       - name: Test backup directory isolation
         run: |
           test_root="$(mktemp -d)"

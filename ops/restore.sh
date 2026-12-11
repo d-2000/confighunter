@@ -6,7 +6,7 @@ if [[ $# -ne 3 ]]; then
   exit 2
 fi
 bundle="$1"; target_db="$2"; keyring_destination="$3"
-for command in age docker jq sha256sum tar; do command -v "$command" >/dev/null || { echo "$command is required" >&2; exit 1; }; done
+for command in age base64 docker jq sha256sum tar; do command -v "$command" >/dev/null || { echo "$command is required" >&2; exit 1; }; done
 [[ -f "$bundle" && ! -L "$bundle" ]] || { echo "Bundle must be a regular file" >&2; exit 1; }
 [[ "$target_db" =~ ^[A-Za-z_][A-Za-z0-9_]{0,62}$ ]] || { echo "Invalid restore database name" >&2; exit 1; }
 [[ "$keyring_destination" == /* ]] || { echo "Keyring destination must be absolute" >&2; exit 1; }
@@ -34,7 +34,7 @@ done
 mkdir "$tmp/unpacked"
 tar -xzf "$payload" -C "$tmp/unpacked" --no-same-owner --no-same-permissions
 (cd "$tmp/unpacked" && sha256sum -c SHA256SUMS)
-jq -e 'type == "object" and length > 0 and all(to_entries[]; (.key|length)>0 and (.value|type)=="string" and ((.value|@base64d|length)==32))' "$tmp/unpacked/keyring.json" >/dev/null
+bash ./ops/validate-keyring.sh "$tmp/unpacked/keyring.json"
 docker compose exec -T postgres pg_restore --list - < "$tmp/unpacked/database.dump" >/dev/null
 echo "[3/6] Confirming target database exists and is empty"
 exists="$(docker compose exec -T postgres psql -U confighunter -d postgres -Atqc "SELECT COALESCE(pg_get_userbyid(datdba), '') FROM pg_database WHERE datname='$target_db'")"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/d-2000/confighunter/internal/auth"
@@ -64,6 +65,7 @@ func TestAdminMiddlewareAcceptsBoundCSRFAndRejectsCrossOrigin(t *testing.T) {
 	newRequest := func() *http.Request {
 		req := httptest.NewRequest(http.MethodPost, "https://api.example.test/admin/configs/import", nil)
 		req.Host = "api.example.test"
+		req.RemoteAddr = "203.0.113.8:1234"
 		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "opaque-session-token-with-sufficient-length"})
 		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
 		req.Header.Set("X-CSRF-Token", token)
@@ -89,7 +91,46 @@ func TestAdminMiddlewareAcceptsBoundCSRFAndRejectsCrossOrigin(t *testing.T) {
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, insecureOrigin)
 	if rec.Code != http.StatusForbidden {
-		t.Fatalf("insecure origin status = %d, want %d", rec.Code, http.StatusForbidden)
+		t.Fatalf("insecure remote origin status = %d, want %d", rec.Code, http.StatusForbidden)
+	}
+}
+
+func TestAdminMiddlewareAllowsHTTPOnlyForLoopbackSSHForward(t *testing.T) {
+	token, digest, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := AdminMiddleware{Service: fakeSessionAuthenticator{session: auth.Session{Username: "admin", CSRFHash: digest}}, SecureOrigin: true}.Wrap(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }),
+	)
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18080/admin/configs/import", strings.NewReader("{}"))
+	req.Host = "127.0.0.1:18080"
+	req.RemoteAddr = "127.0.0.1:49152"
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "opaque-session-token-with-sufficient-length"})
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	req.Header.Set("X-CSRF-Token", token)
+	req.Header.Set("Origin", "http://127.0.0.1:18080")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("loopback SSH-forward request status = %d, want %d", rec.Code, http.StatusNoContent)
+	}
+
+	remotePeer := req.Clone(req.Context())
+	remotePeer.RemoteAddr = "203.0.113.8:49152"
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, remotePeer)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("remote peer HTTP request status = %d, want %d", rec.Code, http.StatusForbidden)
+	}
+
+	nonLoopbackHost := req.Clone(req.Context())
+	nonLoopbackHost.Host = "admin.example.test"
+	nonLoopbackHost.Header.Set("Origin", "http://admin.example.test")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, nonLoopbackHost)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("non-loopback HTTP request status = %d, want %d", rec.Code, http.StatusForbidden)
 	}
 }
 

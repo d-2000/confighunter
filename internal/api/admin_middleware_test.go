@@ -145,8 +145,8 @@ func TestAdminMiddlewareAllowsTrustedDockerPeerForLoopbackSSHForward(t *testing.
 		t.Fatal(err)
 	}
 	handler := AdminMiddleware{
-		Service: fakeSessionAuthenticator{session: auth.Session{Username: "admin", CSRFHash: digest}},
-		SecureOrigin: true,
+		Service:          fakeSessionAuthenticator{session: auth.Session{Username: "admin", CSRFHash: digest}},
+		SecureOrigin:     true,
 		TrustedHTTPPeers: []net.IPNet{*trustedPeer},
 	}.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 

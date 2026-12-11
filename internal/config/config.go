@@ -119,7 +119,7 @@ func trustedPeerCIDRsEnv(key string) ([]net.IPNet, error) {
 	peers := make([]net.IPNet, 0, len(parts))
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
-		ip, network, err := net.ParseCIDR(part)
+		_, network, err := net.ParseCIDR(part)
 		if err != nil {
 			return nil, fmt.Errorf("%s contains an invalid CIDR %q", key, part)
 		}
@@ -127,7 +127,6 @@ func trustedPeerCIDRsEnv(key string) ([]net.IPNet, error) {
 		if ones != bits {
 			return nil, fmt.Errorf("%s entries must be single-address CIDRs (/32 or /128): %q", key, part)
 		}
-		network.IP = ip
 		peers = append(peers, *network)
 	}
 	return peers, nil

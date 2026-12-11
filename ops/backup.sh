@@ -34,7 +34,7 @@ docker compose exec -T postgres pg_isready -U confighunter -d "$database_name"
 echo "[2/5] Creating database dump"
 docker compose exec -T postgres sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$tmp/database.dump"
 test -s "$tmp/database.dump"
-docker compose exec -T postgres pg_restore --list - < "$tmp/database.dump" >/dev/null
+docker compose exec -T postgres pg_restore --list < "$tmp/database.dump" >/dev/null
 echo "[3/5] Copying matching encryption keyring"
 cp -- "$keyring_source" "$tmp/keyring.json"; chmod 600 "$tmp/keyring.json"
 jq -e 'type == "object" and length > 0 and all(to_entries[]; (.key|length)>0 and (.value|type)=="string" and ((.value|@base64d|length)==32))' "$tmp/keyring.json" >/dev/null

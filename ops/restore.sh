@@ -42,7 +42,7 @@ exists="$(docker compose --profile ops exec -T postgres psql -U confighunter -d 
 object_count="$(docker compose --profile ops exec -T postgres psql -U confighunter -d "$target_db" -Atqc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND c.relkind IN ('r','p','v','m','S','f')")"
 [[ "$object_count" == "0" ]] || { echo "Target database is not empty; refusing to restore" >&2; exit 1; }
 echo "[4/6] Restoring into separate database: $target_db"
-docker compose --profile ops exec -T postgres pg_restore --exit-on-error --no-owner --no-privileges -U confighunter -d "$target_db" - < "$tmp/unpacked/database.dump"
+docker compose --profile ops exec -T postgres pg_restore --exit-on-error --no-owner --no-privileges -U confighunter -d "$target_db" < "$tmp/unpacked/database.dump"
 echo "[5/6] Installing recovered keyring without overwriting existing files"
 install -d -m 700 "$(dirname "$keyring_destination")"
 install -m 600 "$tmp/unpacked/keyring.json" "$keyring_destination"

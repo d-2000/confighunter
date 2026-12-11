@@ -119,15 +119,141 @@ jobs:
             .services.worker.environment.RUNNER_CONTROL_ENABLED == "true" and
             any(.services.worker.volumes[]; .target == "/run/secrets/egress-hmac.key")
           ' >/dev/null
-          docker compose up -d postgres
+          docker compose up -d --wait --wait-timeout 90 postgres
           bash ./ops/bootstrap-app-role.sh
+          docker compose run --build --rm migrate
+
+          # Verify the exact table-level privilege matrix using PostgreSQL's
+          # effective privilege checks, not just the bootstrap role attributes.
+          docker compose exec -T postgres psql -U confighunter -d confighunter -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            r record;
+            privilege_name text;
+            expected boolean;
+            actual boolean;
+          BEGIN
+            FOR r IN
+              SELECT * FROM (VALUES
+                ('admin_users', true, true, true, true),
+                ('admin_recovery_codes', true, true, true, false),
+                ('admin_sessions', true, true, true, false),
+                ('admin_login_attempts', true, true, true, true),
+                ('sources', true, true, true, false),
+                ('source_snapshots', true, true, false, false),
+                ('configs', true, true, true, false),
+                ('config_versions', true, true, true, false),
+                ('source_config_links', true, true, true, false),
+                ('jobs', true, true, true, false),
+                ('job_attempts', true, true, true, false),
+                ('job_events', false, true, false, false),
+                ('test_runs', true, true, true, false),
+                ('test_results', true, true, false, false),
+                ('probes', true, true, true, false),
+                ('config_scores', true, true, true, false),
+                ('source_scores', true, true, true, false),
+                ('telegram_channels', true, true, true, false),
+                ('telegram_updates', true, true, false, false),
+                ('audit_logs', false, true, false, false),
+                ('collector_audit_events', false, true, false, false)
+              ) AS expected_grants(table_name, can_select, can_insert, can_update, can_delete)
+            LOOP
+              FOREACH privilege_name IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'] LOOP
+                expected := CASE privilege_name
+                  WHEN 'SELECT' THEN r.can_select
+                  WHEN 'INSERT' THEN r.can_insert
+                  WHEN 'UPDATE' THEN r.can_update
+                  WHEN 'DELETE' THEN r.can_delete
+                END;
+                actual := has_table_privilege(
+                  'confighunter_app',
+                  format('public.%I', r.table_name),
+                  privilege_name
+                );
+                IF actual IS DISTINCT FROM expected THEN
+                  RAISE EXCEPTION 'Unexpected % privilege on %: expected %, got %',
+                    privilege_name, r.table_name, expected, actual;
+                END IF;
+              END LOOP;
+              IF has_table_privilege('confighunter_app', format('public.%I', r.table_name), 'TRUNCATE')
+                 OR has_table_privilege('confighunter_app', format('public.%I', r.table_name), 'REFERENCES')
+                 OR has_table_privilege('confighunter_app', format('public.%I', r.table_name), 'TRIGGER') THEN
+                RAISE EXCEPTION 'Unexpected elevated table privilege on %', r.table_name;
+              END IF;
+            END LOOP;
+
+            FOREACH privilege_name IN ARRAY ARRAY['schema_migrations', 'publications', 'api_keys'] LOOP
+              IF has_table_privilege('confighunter_app', format('public.%I', privilege_name), 'SELECT')
+                 OR has_table_privilege('confighunter_app', format('public.%I', privilege_name), 'INSERT')
+                 OR has_table_privilege('confighunter_app', format('public.%I', privilege_name), 'UPDATE')
+                 OR has_table_privilege('confighunter_app', format('public.%I', privilege_name), 'DELETE') THEN
+                RAISE EXCEPTION 'Runtime role unexpectedly has access to %', privilege_name;
+              END IF;
+            END LOOP;
+
+            FOREACH privilege_name IN ARRAY ARRAY[
+              'audit_logs_id_seq',
+              'collector_audit_events_id_seq',
+              'job_attempts_id_seq',
+              'job_events_id_seq',
+              'admin_recovery_codes_id_seq',
+              'admin_login_attempts_id_seq'
+            ] LOOP
+              IF NOT has_sequence_privilege('confighunter_app', format('public.%I', privilege_name), 'USAGE')
+                 OR has_sequence_privilege('confighunter_app', format('public.%I', privilege_name), 'SELECT')
+                 OR has_sequence_privilege('confighunter_app', format('public.%I', privilege_name), 'UPDATE') THEN
+                RAISE EXCEPTION 'Unexpected sequence privileges on %', privilege_name;
+              END IF;
+            END LOOP;
+
+            IF has_table_privilege('confighunter_app', 'public.test_results', 'DELETE') THEN
+              RAISE EXCEPTION 'Isolated benchmark DELETE must remain unavailable';
+            END IF;
+          END
+          $$;
+          SQL
+
+          # Verify that objects created later by the migration owner do not
+          # inherit table DML grants, and that new sequences get USAGE only.
+          docker compose exec -T postgres psql -U confighunter -d confighunter -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE public._app_role_default_test(id bigserial PRIMARY KEY, payload text);
+          DO $$
+          BEGIN
+            IF has_table_privilege('confighunter_app', 'public._app_role_default_test', 'SELECT')
+               OR has_table_privilege('confighunter_app', 'public._app_role_default_test', 'INSERT')
+               OR has_table_privilege('confighunter_app', 'public._app_role_default_test', 'UPDATE')
+               OR has_table_privilege('confighunter_app', 'public._app_role_default_test', 'DELETE') THEN
+              RAISE EXCEPTION 'New table unexpectedly inherited DML privileges';
+            END IF;
+            IF NOT has_sequence_privilege('confighunter_app', 'public._app_role_default_test_id_seq', 'USAGE')
+               OR has_sequence_privilege('confighunter_app', 'public._app_role_default_test_id_seq', 'SELECT')
+               OR has_sequence_privilege('confighunter_app', 'public._app_role_default_test_id_seq', 'UPDATE') THEN
+              RAISE EXCEPTION 'New sequence did not receive USAGE-only privileges';
+            END IF;
+          END
+          $$;
+          DROP TABLE public._app_role_default_test;
+          SQL
+
+          # Re-running bootstrap must not broaden grants after the migration.
+          bash ./ops/bootstrap-app-role.sh
+          docker compose exec -T postgres psql -U confighunter -d confighunter -v ON_ERROR_STOP=1 -c "
+            DO \\\$\\\$
+            BEGIN
+              IF has_table_privilege('confighunter_app', 'public.audit_logs', 'SELECT')
+                 OR has_table_privilege('confighunter_app', 'public.audit_logs', 'UPDATE')
+                 OR has_table_privilege('confighunter_app', 'public.audit_logs', 'DELETE')
+                 OR has_table_privilege('confighunter_app', 'public.publications', 'SELECT')
+                 OR has_sequence_privilege('confighunter_app', 'public.audit_logs_id_seq', 'SELECT')
+                 OR has_sequence_privilege('confighunter_app', 'public.audit_logs_id_seq', 'UPDATE') THEN
+                RAISE EXCEPTION 'Bootstrap restored privileges that must remain revoked';
+              END IF;
+            END
+            \\\$\\\$;"
           schema_acl="$(docker compose exec -T postgres psql -U confighunter -d confighunter -Atqc "SELECT pg_get_userbyid(nspowner) || ':' || has_schema_privilege('confighunter_app', oid, 'CREATE') FROM pg_namespace WHERE nspname = 'public'")"
           echo "public schema owner and app CREATE privilege: $schema_acl"
           role_super="$(docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -Atqc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"')"
           test "$role_super" = "f"
-          docker compose exec -T postgres psql -U confighunter -d confighunter -v ON_ERROR_STOP=1 -c "CREATE TABLE public._app_role_dml_test(id bigserial PRIMARY KEY, payload text)"
-          docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -c "INSERT INTO public._app_role_dml_test(payload) VALUES (current_user)"'
-          docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public._app_role_dml_test"'
           set +e
           docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -c "CREATE TABLE public._app_role_must_not_ddl(id integer)"' >/tmp/app-role-ddl-check.log 2>&1
           ddl_status=$?

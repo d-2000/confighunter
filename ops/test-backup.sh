@@ -20,6 +20,10 @@ case "$*" in
   "compose config --format json")
     cat "$COMPOSE_FIXTURE"
     ;;
+  *"compose cp server:/run/secrets/config-encryption-keys.json"*)
+    destination="${@: -1}"
+    cp -- "$KEYRING_FIXTURE" "$destination"
+    ;;
   *"pg_isready"*)
     exit 0
     ;;
@@ -54,6 +58,7 @@ chmod +x "$root/bin/age"
 export HOME="$root/home"
 export PATH="$root/bin:$PATH"
 export COMPOSE_FIXTURE="$root/compose.json"
+export KEYRING_FIXTURE="$root/keyring.json"
 unset GITHUB_WORKSPACE || true
 
 bash ops/backup.sh </dev/null
@@ -69,4 +74,4 @@ if find "$backup_dir" -maxdepth 1 -type d -name '.confighunter-backup.*' -print 
   exit 1
 fi
 
-echo "Backup pg_restore stdin validation test passed"
+echo "Backup pg_restore stdin and rootless keyring-copy validation test passed"

@@ -2,24 +2,27 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
 type Config struct {
-	AppEnv             string
-	AppVersion         string
-	LogLevel           string
-	HTTPAddr           string
-	HTTPReadTimeout    time.Duration
-	HTTPWriteTimeout   time.Duration
-	HTTPIdleTimeout    time.Duration
-	ShutdownTimeout    time.Duration
-	DatabaseURL        string
-	DatabaseMaxConns   int32
-	DatabaseMinConns   int32
-	DatabaseConnectTTL time.Duration
+	AppEnv                string
+	AppVersion            string
+	LogLevel              string
+	HTTPAddr              string
+	HTTPReadTimeout       time.Duration
+	HTTPWriteTimeout      time.Duration
+	HTTPIdleTimeout       time.Duration
+	ShutdownTimeout       time.Duration
+	DatabaseURL           string
+	DatabaseMaxConns      int32
+	DatabaseMinConns      int32
+	DatabaseConnectTTL    time.Duration
+	AdminHTTPTrustedPeers []net.IPNet
 }
 
 func Load() (Config, error) {
@@ -60,6 +63,9 @@ func Load() (Config, error) {
 	if cfg.DatabaseMinConns, err = int32Env("DATABASE_MIN_CONNS", cfg.DatabaseMinConns); err != nil {
 		return Config{}, err
 	}
+	if cfg.AdminHTTPTrustedPeers, err = trustedPeerCIDRsEnv("ADMIN_HTTP_TRUSTED_PEERS"); err != nil {
+		return Config{}, err
+	}
 	if cfg.DatabaseMaxConns < 1 || cfg.DatabaseMinConns < 0 || cfg.DatabaseMinConns > cfg.DatabaseMaxConns {
 		return Config{}, fmt.Errorf("invalid database pool limits")
 	}
@@ -98,4 +104,31 @@ func int32Env(key string, fallback int32) (int32, error) {
 		return 0, fmt.Errorf("%s must be an integer", key)
 	}
 	return int32(parsed), nil
+}
+
+// trustedPeerCIDRsEnv accepts only single-address CIDRs. Broad ranges would
+// unnecessarily expand the set of peers allowed to use the loopback HTTP
+// exception for the admin API.
+func trustedPeerCIDRsEnv(key string) ([]net.IPNet, error) {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return nil, nil
+	}
+
+	parts := strings.Split(value, ",")
+	peers := make([]net.IPNet, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		ip, network, err := net.ParseCIDR(part)
+		if err != nil {
+			return nil, fmt.Errorf("%s contains an invalid CIDR %q", key, part)
+		}
+		ones, bits := network.Mask.Size()
+		if ones != bits {
+			return nil, fmt.Errorf("%s entries must be single-address CIDRs (/32 or /128): %q", key, part)
+		}
+		network.IP = ip
+		peers = append(peers, *network)
+	}
+	return peers, nil
 }

@@ -19,9 +19,9 @@ type sessionAuthenticator interface {
 type adminSessionKey struct{}
 
 type AdminMiddleware struct {
-	Service            sessionAuthenticator
-	SecureOrigin       bool
-	TrustedHTTPPeers   []net.IPNet
+	Service          sessionAuthenticator
+	SecureOrigin     bool
+	TrustedHTTPPeers []net.IPNet
 }
 
 func (m AdminMiddleware) Wrap(next http.Handler) http.Handler {

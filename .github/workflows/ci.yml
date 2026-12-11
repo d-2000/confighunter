@@ -237,19 +237,20 @@ jobs:
 
           # Re-running bootstrap must not broaden grants after the migration.
           bash ./ops/bootstrap-app-role.sh
-          docker compose exec -T postgres psql -U confighunter -d confighunter -v ON_ERROR_STOP=1 -c "
-            DO \\\$\\\$
-            BEGIN
-              IF has_table_privilege('confighunter_app', 'public.audit_logs', 'SELECT')
-                 OR has_table_privilege('confighunter_app', 'public.audit_logs', 'UPDATE')
-                 OR has_table_privilege('confighunter_app', 'public.audit_logs', 'DELETE')
-                 OR has_table_privilege('confighunter_app', 'public.publications', 'SELECT')
-                 OR has_sequence_privilege('confighunter_app', 'public.audit_logs_id_seq', 'SELECT')
-                 OR has_sequence_privilege('confighunter_app', 'public.audit_logs_id_seq', 'UPDATE') THEN
-                RAISE EXCEPTION 'Bootstrap restored privileges that must remain revoked';
-              END IF;
-            END
-            \\\$\\\$;"
+          docker compose exec -T postgres psql -U confighunter -d confighunter -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF has_table_privilege('confighunter_app', 'public.audit_logs', 'SELECT')
+               OR has_table_privilege('confighunter_app', 'public.audit_logs', 'UPDATE')
+               OR has_table_privilege('confighunter_app', 'public.audit_logs', 'DELETE')
+               OR has_table_privilege('confighunter_app', 'public.publications', 'SELECT')
+               OR has_sequence_privilege('confighunter_app', 'public.audit_logs_id_seq', 'SELECT')
+               OR has_sequence_privilege('confighunter_app', 'public.audit_logs_id_seq', 'UPDATE') THEN
+              RAISE EXCEPTION 'Bootstrap restored privileges that must remain revoked';
+            END IF;
+          END
+          $$;
+          SQL
           schema_acl="$(docker compose exec -T postgres psql -U confighunter -d confighunter -Atqc "SELECT pg_get_userbyid(nspowner) || ':' || has_schema_privilege('confighunter_app', oid, 'CREATE') FROM pg_namespace WHERE nspname = 'public'")"
           echo "public schema owner and app CREATE privilege: $schema_acl"
           role_super="$(docker compose exec -T postgres sh -ec 'PGPASSWORD="$APP_DB_PASSWORD" psql -h 127.0.0.1 -U confighunter_app -d confighunter -v ON_ERROR_STOP=1 -Atqc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user"')"

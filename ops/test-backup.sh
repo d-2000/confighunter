@@ -20,7 +20,7 @@ case "$*" in
   "compose config --format json")
     cat "$COMPOSE_FIXTURE"
     ;;
-  *"compose cp server:/run/secrets/config-encryption-keys.json"*)
+  *"exec -T server cat /run/secrets/config-encryption-keys.json"*)
     destination="${@: -1}"
     cp -- "$KEYRING_FIXTURE" "$destination"
     ;;

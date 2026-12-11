@@ -325,6 +325,8 @@ jobs:
             echo "Backup script accepted a relative backup path"
             exit 1
           fi
+      - name: Test encrypted backup dump validation
+        run: bash ops/test-backup.sh
       - name: Build all processes
         run: make build
       - name: Build container image

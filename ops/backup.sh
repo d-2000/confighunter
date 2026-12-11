@@ -4,6 +4,7 @@ umask 077
 command -v docker >/dev/null || { echo "docker is required" >&2; exit 1; }
 command -v age >/dev/null || { echo "age is required" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
+command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 command -v sha256sum >/dev/null || { echo "sha256sum is required" >&2; exit 1; }
 state_home="${XDG_STATE_HOME:-${HOME:?HOME must be set}/.local/state}"
 backup_dir="${BACKUP_DIR:-$state_home/confighunter/backups}"
@@ -43,7 +44,29 @@ if [[ ! -f "$tmp/keyring.json" || -L "$tmp/keyring.json" ]]; then
   echo "Copied keyring must be a regular non-symlink file" >&2; exit 1
 fi
 chmod 600 "$tmp/keyring.json"
-jq -e 'type == "object" and length > 0 and all(to_entries[]; (.key|length)>0 and (.value|type)=="string" and ((.value|@base64d|length)==32))' "$tmp/keyring.json" >/dev/null
+python3 - "$tmp/keyring.json" <<'PY'
+import base64
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as keyring_file:
+    keyring = json.load(keyring_file)
+
+if not isinstance(keyring, dict) or not keyring:
+    raise SystemExit("Keyring must be a non-empty JSON object")
+
+for key_id, encoded_key in keyring.items():
+    if not isinstance(key_id, str) or not key_id:
+        raise SystemExit("Keyring contains an invalid key ID")
+    if not isinstance(encoded_key, str):
+        raise SystemExit(f"Key {key_id!r} must have a Base64 string value")
+    try:
+        decoded_key = base64.b64decode(encoded_key, validate=True)
+    except (ValueError, base64.binascii.Error) as exc:
+        raise SystemExit(f"Key {key_id!r} is not valid Base64: {exc}")
+    if len(decoded_key) != 32:
+        raise SystemExit(f"Key {key_id!r} must decode to exactly 32 bytes")
+PY
 cat > "$tmp/README.txt" <<EOF
 ConfigHunter manual recovery bundle
 Created UTC: $timestamp

@@ -92,6 +92,7 @@ func main() {
 		probeHandler.RegisterAdmin(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",
+			TrustedHTTPPeers: cfg.AdminHTTPTrustedPeers,
 		}).Wrap(adminMux))
 	} else if cfg.AppEnv == "production" {
 		log.Error("production server requires CONFIG_ENCRYPTION_ACTIVE_KEY_ID and CONFIG_ENCRYPTION_KEYS_FILE")

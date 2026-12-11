@@ -19,8 +19,9 @@ type sessionAuthenticator interface {
 type adminSessionKey struct{}
 
 type AdminMiddleware struct {
-	Service      sessionAuthenticator
-	SecureOrigin bool
+	Service          sessionAuthenticator
+	SecureOrigin     bool
+	TrustedHTTPPeers []net.IPNet
 }
 
 func (m AdminMiddleware) Wrap(next http.Handler) http.Handler {
@@ -45,7 +46,7 @@ func (m AdminMiddleware) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		if requiresCSRF(r.Method) {
-			if !requestOriginAllowed(r, m.SecureOrigin) {
+			if !requestOriginAllowed(r, m.SecureOrigin, m.TrustedHTTPPeers) {
 				writeAuthError(w, http.StatusForbidden, "cross-origin request rejected")
 				return
 			}
@@ -82,10 +83,10 @@ func requiresCSRF(method string) bool {
 }
 
 // requestOriginAllowed accepts HTTPS origins in production. The only HTTP
-// exception is a same-origin request whose browser-facing host and TCP peer
-// are both loopback addresses. This supports an SSH local-forwarded admin UI
-// without trusting X-Forwarded-* headers or weakening remote-origin checks.
-func requestOriginAllowed(r *http.Request, requireHTTPS bool) bool {
+// exception is a same-origin request whose browser-facing host is loopback
+// and whose TCP peer is loopback or an explicitly trusted single host. The
+// latter supports rootless Docker port forwarding for an SSH local tunnel.
+func requestOriginAllowed(r *http.Request, requireHTTPS bool, trustedPeers []net.IPNet) bool {
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
 		return true
@@ -107,10 +108,10 @@ func requestOriginAllowed(r *http.Request, requireHTTPS bool) bool {
 	if !requireHTTPS {
 		return true
 	}
-	return isLoopbackHTTPRequest(r, parsed)
+	return isLoopbackHTTPRequest(r, parsed, trustedPeers)
 }
 
-func isLoopbackHTTPRequest(r *http.Request, origin *url.URL) bool {
+func isLoopbackHTTPRequest(r *http.Request, origin *url.URL, trustedPeers []net.IPNet) bool {
 	hostIP := net.ParseIP(origin.Hostname())
 	if hostIP == nil || !hostIP.IsLoopback() {
 		return false
@@ -120,5 +121,16 @@ func isLoopbackHTTPRequest(r *http.Request, origin *url.URL) bool {
 		peer = host
 	}
 	peerIP := net.ParseIP(strings.Trim(peer, "[]"))
-	return peerIP != nil && peerIP.IsLoopback()
+	if peerIP == nil {
+		return false
+	}
+	if peerIP.IsLoopback() {
+		return true
+	}
+	for i := range trustedPeers {
+		if trustedPeers[i].Contains(peerIP) {
+			return true
+		}
+	}
+	return false
 }

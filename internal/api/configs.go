@@ -193,10 +193,6 @@ func requireAdminJSON(w http.ResponseWriter, r *http.Request, maxBytes int64) bo
 		writeAuthError(w, http.StatusUnsupportedMediaType, "application/json is required")
 		return false
 	}
-	if !requestOriginAllowed(r, r.TLS != nil) {
-		writeAuthError(w, http.StatusForbidden, "cross-origin request rejected")
-		return false
-	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	return true
 }

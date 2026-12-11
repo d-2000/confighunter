@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -131,6 +132,55 @@ func TestAdminMiddlewareAllowsHTTPOnlyForLoopbackSSHForward(t *testing.T) {
 	handler.ServeHTTP(rec, nonLoopbackHost)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("non-loopback HTTP request status = %d, want %d", rec.Code, http.StatusForbidden)
+	}
+}
+
+func TestAdminMiddlewareAllowsTrustedDockerPeerForLoopbackSSHForward(t *testing.T) {
+	token, digest, err := auth.NewOpaqueToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, trustedPeer, err := net.ParseCIDR("172.18.0.1/32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := AdminMiddleware{
+		Service:          fakeSessionAuthenticator{session: auth.Session{Username: "admin", CSRFHash: digest}},
+		SecureOrigin:     true,
+		TrustedHTTPPeers: []net.IPNet{*trustedPeer},
+	}.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+
+	newRequest := func(peer string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18080/admin/configs/import", strings.NewReader("{}"))
+		req.Host = "127.0.0.1:18080"
+		req.RemoteAddr = peer
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "opaque-session-token-with-sufficient-length"})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+		req.Header.Set("X-CSRF-Token", token)
+		req.Header.Set("Origin", "http://127.0.0.1:18080")
+		return req
+	}
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, newRequest("172.18.0.1:49152"))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("trusted Docker gateway request status = %d, want %d", rec.Code, http.StatusNoContent)
+	}
+
+	for _, peer := range []string{"172.18.0.2:49152", "203.0.113.8:49152"} {
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, newRequest(peer))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("untrusted peer %q status = %d, want %d", peer, rec.Code, http.StatusForbidden)
+		}
+	}
+
+	missingCSRF := newRequest("172.18.0.1:49152")
+	missingCSRF.Header.Del("X-CSRF-Token")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, missingCSRF)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("trusted peer without CSRF token status = %d, want %d", rec.Code, http.StatusForbidden)
 	}
 }
 

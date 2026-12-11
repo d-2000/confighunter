@@ -6,7 +6,7 @@ if [[ $# -ne 3 ]]; then
   exit 2
 fi
 bundle="$1"; target_db="$2"; keyring_destination="$3"
-for command in age docker jq sha256sum tar; do command -v "$command" >/dev/null || { echo "$command is required" >&2; exit 1; }; done
+for command in age base64 docker jq sha256sum tar; do command -v "$command" >/dev/null || { echo "$command is required" >&2; exit 1; }; done
 [[ -f "$bundle" && ! -L "$bundle" ]] || { echo "Bundle must be a regular file" >&2; exit 1; }
 [[ "$target_db" =~ ^[A-Za-z_][A-Za-z0-9_]{0,62}$ ]] || { echo "Invalid restore database name" >&2; exit 1; }
 [[ "$keyring_destination" == /* ]] || { echo "Keyring destination must be absolute" >&2; exit 1; }

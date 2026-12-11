@@ -36,7 +36,13 @@ docker compose exec -T postgres sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRE
 test -s "$tmp/database.dump"
 docker compose exec -T postgres pg_restore --list < "$tmp/database.dump" >/dev/null
 echo "[3/5] Copying matching encryption keyring"
-cp -- "$keyring_source" "$tmp/keyring.json"; chmod 600 "$tmp/keyring.json"
+# Read through the server process: rootless Docker maps the container UID to
+# an unmapped host UID, so the deploy user cannot read the bind-mounted file directly.
+docker compose exec -T server cat /run/secrets/config-encryption-keys.json > "$tmp/keyring.json"
+if [[ ! -f "$tmp/keyring.json" || -L "$tmp/keyring.json" ]]; then
+  echo "Copied keyring must be a regular non-symlink file" >&2; exit 1
+fi
+chmod 600 "$tmp/keyring.json"
 jq -e 'type == "object" and length > 0 and all(to_entries[]; (.key|length)>0 and (.value|type)=="string" and ((.value|@base64d|length)==32))' "$tmp/keyring.json" >/dev/null
 cat > "$tmp/README.txt" <<EOF
 ConfigHunter manual recovery bundle

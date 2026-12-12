@@ -195,7 +195,7 @@ func TestSchedulerQueuesBenchmarksForUnmeasuredAndStaleConfigsOnly(t *testing.T)
 	manual := insertConfig(t, db, "sched-manual", "candidate", now)
 
 	for _, item := range []struct {
-		id string
+		id   string
 		seen time.Time
 	}{{fresh, now}, {retest, now}, {recent, now}, {disabled, now}, {rejected, now}, {old, now.Add(-30 * 24 * time.Hour)}, {active, now}} {
 		linkConfigToSource(t, db, item.id, item.seen)

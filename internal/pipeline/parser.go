@@ -39,7 +39,11 @@ type ParseReport struct {
 	Accepted   int
 	Duplicates int
 	Rejected   int
-	Configs    []ParsedConfig
+	// Truncated is true when the source held more distinct valid configs than
+	// maxConfigItems. The first maxConfigItems are kept; the rest are ignored
+	// instead of rejecting the whole source.
+	Truncated bool
+	Configs   []ParsedConfig
 }
 
 func ParseConfigs(body []byte) ([]ParsedConfig, error) {
@@ -95,11 +99,14 @@ func parseConfigBatch(body []byte, depth int) (ParseReport, error) {
 			result.Duplicates++
 			continue
 		}
+		if len(result.Configs) >= maxConfigItems {
+			// Large aggregator feeds are common. Keep the first maxConfigItems
+			// distinct configs and stop scanning rather than discarding the feed.
+			result.Truncated = true
+			break
+		}
 		seen[cfg.Fingerprint] = struct{}{}
 		result.Configs = append(result.Configs, cfg)
-		if len(result.Configs) > maxConfigItems {
-			return ParseReport{}, errors.New("pipeline: source contains too many configs")
-		}
 	}
 	if err := scanner.Err(); err != nil {
 		if strings.Contains(err.Error(), "token too long") {

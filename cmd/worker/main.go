@@ -79,9 +79,30 @@ func run() error {
 	if err := configureIsolatedRunner(worker, db, envelope); err != nil {
 		return err
 	}
-	logger.Info("collector worker started", "worker_id", workerID, "queues", "collector,benchmark")
-	if err := worker.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		return fmt.Errorf("collector worker stopped: %w", err)
+	scheduler, err := configureScheduler(db, logger)
+	if err != nil {
+		return fmt.Errorf("configure scheduler: %w", err)
+	}
+	schedulerCtx, stopScheduler := context.WithCancel(ctx)
+	defer stopScheduler()
+	var schedulerDone chan struct{}
+	if scheduler != nil {
+		schedulerDone = make(chan struct{})
+		go func() {
+			defer close(schedulerDone)
+			if err := scheduler.Run(schedulerCtx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("scheduler stopped", "error", err)
+			}
+		}()
+	}
+	logger.Info("collector worker started", "worker_id", workerID, "queues", "collector,benchmark", "scheduler", scheduler != nil)
+	workerErr := worker.Run(ctx)
+	stopScheduler()
+	if schedulerDone != nil {
+		<-schedulerDone
+	}
+	if workerErr != nil && !errors.Is(workerErr, context.Canceled) {
+		return fmt.Errorf("collector worker stopped: %w", workerErr)
 	}
 	logger.Info("collector worker stopped")
 	return nil

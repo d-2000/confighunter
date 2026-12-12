@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/base64"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -66,5 +67,67 @@ func TestVMessJSONFingerprintNormalizesHostAndPortRepresentations(t *testing.T) 
 	}
 	if first.Configs[0].Fingerprint != second.Configs[0].Fingerprint {
 		t.Fatal("VMess host case and numeric/string port representations must normalize identically")
+	}
+}
+
+func TestParseConfigBatchTruncatesLargeFeedInsteadOfRejectingIt(t *testing.T) {
+	var feed strings.Builder
+	for i := 0; i < maxConfigItems+250; i++ {
+		fmt.Fprintf(&feed, "trojan://secret%d@node%d.example.org:443\n", i, i)
+	}
+	got, err := ParseConfigBatch([]byte(feed.String()))
+	if err != nil {
+		t.Fatalf("large feed must be truncated, not rejected: %v", err)
+	}
+	if got.Accepted != maxConfigItems || len(got.Configs) != maxConfigItems || !got.Truncated {
+		t.Fatalf("unexpected report: accepted=%d configs=%d truncated=%v", got.Accepted, len(got.Configs), got.Truncated)
+	}
+}
+
+func TestParseConfigBatchExactlyAtLimitIsNotTruncated(t *testing.T) {
+	var feed strings.Builder
+	for i := 0; i < maxConfigItems; i++ {
+		fmt.Fprintf(&feed, "trojan://secret%d@node%d.example.org:443\n", i, i)
+	}
+	got, err := ParseConfigBatch([]byte(feed.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Accepted != maxConfigItems || got.Truncated {
+		t.Fatalf("a feed exactly at the limit must not be flagged: %+v", got.Truncated)
+	}
+}
+
+func TestParseConfigBatchDuplicatesPastLimitDoNotTriggerTruncation(t *testing.T) {
+	var feed strings.Builder
+	for i := 0; i < maxConfigItems; i++ {
+		fmt.Fprintf(&feed, "trojan://secret%d@node%d.example.org:443\n", i, i)
+	}
+	feed.WriteString("trojan://secret0@node0.example.org:443#dup\n")
+	got, err := ParseConfigBatch([]byte(feed.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Truncated || got.Duplicates != 1 {
+		t.Fatalf("trailing duplicate must be counted, not truncated: %+v", got)
+	}
+}
+
+func TestParseSingBoxJSONTruncatesOversizedOutboundList(t *testing.T) {
+	var body strings.Builder
+	body.WriteString(`{"outbounds":[`)
+	for i := 0; i < maxConfigItems+10; i++ {
+		if i > 0 {
+			body.WriteString(",")
+		}
+		fmt.Fprintf(&body, `{"type":"trojan","server":"node%d.example.org","server_port":443,"password":"p%d"}`, i, i)
+	}
+	body.WriteString(`]}`)
+	got, err := ParseConfigBatch([]byte(body.String()))
+	if err != nil {
+		t.Fatalf("oversized outbound list must be truncated: %v", err)
+	}
+	if !got.Truncated || got.Accepted != maxConfigItems {
+		t.Fatalf("unexpected report: accepted=%d truncated=%v", got.Accepted, got.Truncated)
 	}
 }

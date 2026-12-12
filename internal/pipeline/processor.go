@@ -71,11 +71,16 @@ func (p *Processor) ProcessSource(ctx context.Context, sourceID string) error {
 		}
 		return fetchErr
 	}
-	configs, parseErr := ParseConfigs(fetched.Body)
+	report, parseErr := ParseConfigBatch(fetched.Body)
+	configs := report.Configs
 	bodyHash := sha256.Sum256(fetched.Body)
 	fetchStatus, errorCode := "success", ""
 	if parseErr != nil {
 		fetchStatus, errorCode = "rejected", "no_valid_configs"
+	} else if report.Truncated {
+		// Informational warning on a successful fetch: the feed exceeded the
+		// per-source config limit and only the first configs were imported.
+		errorCode = "truncated_at_limit"
 	}
 	tx, err := p.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {

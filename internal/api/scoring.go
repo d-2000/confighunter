@@ -43,12 +43,12 @@ func (h ScoringHandler) recalculate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.DB.Exec(r.Context(),
-		"INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'scoring.recalculated',jsonb_build_object('score_version',$2))",
-		session.Username, scoring.ScoreVersion); err != nil {
+		"INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'scoring.recalculated',jsonb_build_object('score_version',$2::int,'source_score_version',$3::int))",
+		session.Username, scoring.ScoreVersion, scoring.SourceScoreVersion); err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "score recalculation audit failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "completed", "score_version": scoring.ScoreVersion})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "completed", "score_version": scoring.ScoreVersion, "source_score_version": scoring.SourceScoreVersion})
 }
 
 func (h ScoringHandler) configs(w http.ResponseWriter, r *http.Request) {

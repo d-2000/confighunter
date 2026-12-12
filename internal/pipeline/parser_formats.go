@@ -32,11 +32,12 @@ func parseSingBoxJSON(body []byte) (ParseReport, bool, error) {
 	if !ok || len(outbounds) == 0 {
 		return ParseReport{}, true, errors.New("pipeline: sing-box outbounds must be a non-empty array")
 	}
+	truncated := false
 	if len(outbounds) > maxConfigItems {
-		return ParseReport{}, true, errors.New("pipeline: sing-box config contains too many outbounds")
+		outbounds, truncated = outbounds[:maxConfigItems], true
 	}
 
-	report := ParseReport{TotalLines: len(outbounds), Configs: make([]ParsedConfig, 0, len(outbounds))}
+	report := ParseReport{TotalLines: len(outbounds), Truncated: truncated, Configs: make([]ParsedConfig, 0, len(outbounds))}
 	seen := make(map[string]struct{}, len(outbounds))
 	for _, item := range outbounds {
 		fields, ok := item.(map[string]any)

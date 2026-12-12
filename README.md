@@ -33,6 +33,8 @@ ConfigHunter is a Go system developed in public for discovering public proxy-con
 - Bounded TCP-connect benchmark profiles and region-scoped, explainable scoring.
 - Authenticated probe enrollment, heartbeat, job leasing, TCP task execution, and result submission.
 - Typed trusted-runner broker lifecycle contract with fail-closed cleanup behavior.
+- Optional scheduler (off by default) that queues collection of active sources, bounded TCP benchmarks, periodic scoring and history pruning; it never executes a config (see [docs/scheduler.md](docs/scheduler.md)).
+- Source scores reflect config quality, originality and supply freshness, not just whether the URL is reachable; oversized feeds are truncated at the per-source limit instead of rejected.
 
 See [the roadmap](docs/roadmap.md) for completed work, remaining work, and limitations.
 

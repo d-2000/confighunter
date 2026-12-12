@@ -85,6 +85,13 @@ This roadmap tracks repository implementation, not production deployment. A chec
 - [x] Admin controls to enqueue quick TCP tests and inspect metadata-only results.
 - [ ] Controlled HTTP connectivity through proxy, reliability, and bounded throughput tests.
 
+## P4b — Automation
+- [x] Opt-in background scheduler in the worker (`SCHEDULER_ENABLED=true`): queues collection for active sources that are due (with failure back-off and a failure cap), queues bounded TCP-connect benchmarks for unmeasured or stale configs with queue back-pressure, recalculates scores and prunes history. Leader-locked so multiple workers never double-schedule. See `docs/scheduler.md`.
+- [x] Oversized feeds are truncated at the per-source config limit (`truncated_at_limit` on the snapshot) instead of being rejected whole.
+- [ ] Automatic approval policy (for example promoting configs to `verified` after repeated successful tests); today `verified` stays an administrator decision and gates probe tasks.
+- [ ] TLS/SNI handshake stage between TCP connect and engine tests.
+- [ ] Top-100 configs / top-5 subscriptions publishing endpoints and Telegram bot.
+
 ## P5 — Scoring
 - [x] Versioned scoring schema with explainable component metadata and retained history.
 - [x] Independent initial config and source score calculation from available observations.
@@ -92,6 +99,9 @@ This roadmap tracks repository implementation, not production deployment. A chec
 - [x] Region-scoped TCP config scoring from each benchmark run's persisted region label.
 - [x] Authenticated admin APIs to recalculate scores and inspect ranked config/source results.
 - [x] PostgreSQL integration coverage for regional score isolation, API region filtering, insufficient-data fallback, migration region validation, and retained score history.
+- [x] Source score v3 based on config quality, originality, supply freshness and fetch success; sources with no tested configs stay `insufficient_data`.
+- [x] Score history written only on real change, in-place refresh otherwise, plus retention pruning.
+- [x] Config reliability weighted by sample count.
 - [ ] Calibrate score weights against a representative historical benchmark corpus.
 
 ## P6 — Probe and publishing

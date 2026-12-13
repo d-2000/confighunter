@@ -90,7 +90,6 @@ func main() {
 		(api.IsolatedBenchmarkHandler{DB: db, Enabled: os.Getenv("ISOLATED_BENCHMARK_ENQUEUE_ENABLED") == "true" && os.Getenv("RUNNER_CONTROL_ENABLED") == "true"}).Register(adminMux)
 		(api.ScoringHandler{DB: db}).Register(adminMux)
 		(api.InsightsHandler{DB: db}).Register(adminMux)
-		(api.PendingBenchmarkHandler{DB: db}).Register(adminMux)
 		probeHandler.RegisterAdmin(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",

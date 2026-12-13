@@ -23,6 +23,13 @@ func (h InsightsHandler) Register(m *http.ServeMux) {
 	m.HandleFunc("GET /admin/configs/insights", h.configInsights)
 }
 
+// untestedConfigPredicate is used only for the dashboard's informational count.
+// It is deliberately not connected to any enqueue path.
+const untestedConfigPredicate = `
+	c.status NOT IN ('disabled','rejected')
+	AND NOT EXISTS (SELECT 1 FROM test_runs tr WHERE tr.config_id = c.id AND tr.region = 'external' AND tr.finished_at IS NOT NULL)
+	AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.job_type = 'benchmark_tcp' AND j.status IN ('queued','running') AND j.payload->>'config_id' = c.id::text)`
+
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // parseIDs reads a comma-separated list of UUIDs. It returns ok=false for an

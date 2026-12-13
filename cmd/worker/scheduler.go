@@ -44,8 +44,6 @@ func schedulerConfigFromEnv(getenv func(string) string) (pipeline.SchedulerConfi
 		dst  *time.Duration
 	}{
 		{"SCHEDULER_INTERVAL", &cfg.Interval},
-		{"SCHEDULER_BENCHMARK_RETEST_AFTER", &cfg.BenchmarkRetestAfter},
-		{"SCHEDULER_CONFIG_MAX_AGE", &cfg.ConfigMaxAge},
 		{"SCHEDULER_SCORING_INTERVAL", &cfg.ScoringInterval},
 		{"SCHEDULER_PRUNE_INTERVAL", &cfg.PruneInterval},
 		{"SCORE_HISTORY_RETENTION", &cfg.HistoryRetention},
@@ -64,8 +62,6 @@ func schedulerConfigFromEnv(getenv func(string) string) (pipeline.SchedulerConfi
 		dst  *int
 	}{
 		{"SCHEDULER_MAX_SOURCES_PER_TICK", &cfg.MaxSourcesPerTick},
-		{"SCHEDULER_MAX_BENCHMARKS_PER_TICK", &cfg.MaxBenchmarksPerTick},
-		{"SCHEDULER_MAX_QUEUED_BENCHMARKS", &cfg.MaxQueuedBenchmarks},
 		{"SCHEDULER_MAX_SOURCE_FAILURES", &cfg.MaxSourceFailures},
 	}
 	for _, item := range ints {

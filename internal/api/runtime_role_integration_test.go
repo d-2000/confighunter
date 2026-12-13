@@ -71,8 +71,6 @@ func TestConsoleEndpointsWorkWithRuntimeRolePrivileges(t *testing.T) {
 	mux := http.NewServeMux()
 	(InsightsHandler{DB: rt}).Register(mux)
 	(ScoringHandler{DB: rt}).Register(mux)
-	(PendingBenchmarkHandler{DB: rt}).Register(mux)
-	h := asAdmin(mux)
 
 	overview := getJSON(t, mux, "/admin/overview", http.StatusOK)
 	bench := overview["benchmarks"].(map[string]any)
@@ -91,33 +89,10 @@ func TestConsoleEndpointsWorkWithRuntimeRolePrivileges(t *testing.T) {
 	getJSON(t, mux, "/admin/scoring/sources", http.StatusOK)
 	getJSON(t, mux, "/admin/scoring/configs?region=external", http.StatusOK)
 
-	out := adminCall(t, h, http.MethodPost, "/admin/benchmarks/run-pending", `{"limit":3}`, http.StatusOK)
-	if out["queued"].(float64) != 3 || out["remaining_untested"].(float64) != 1 {
-		t.Fatalf("run-pending result wrong: %v", out)
-	}
-	out = adminCall(t, h, http.MethodPost, "/admin/benchmarks/run-pending", `{}`, http.StatusOK)
-	if out["queued"].(float64) != 1 || out["remaining_untested"].(float64) != 0 {
-		t.Fatalf("second run-pending must queue only the remaining config: %v", out)
-	}
-	out = adminCall(t, h, http.MethodPost, "/admin/benchmarks/run-pending", `{}`, http.StatusOK)
-	if out["queued"].(float64) != 0 {
-		t.Fatalf("nothing should be queued twice: %v", out)
-	}
-	adminCall(t, h, http.MethodPost, "/admin/benchmarks/run-pending", `{"limit":501}`, http.StatusUnprocessableEntity)
-
 	states := getJSON(t, mux, "/admin/configs/insights?ids="+tested[0], http.StatusOK)["items"].(map[string]any)
 	if states[tested[0]].(map[string]any)["benchmark_state"] != nil {
 		t.Fatal("a measured config without a pending job has no benchmark state")
 	}
-	var untestedID string
-	if err := admin.QueryRow(ctx, `SELECT payload->>'config_id' FROM jobs WHERE job_type='benchmark_tcp' LIMIT 1`).Scan(&untestedID); err != nil {
-		t.Fatal(err)
-	}
-	queuedState := getJSON(t, mux, "/admin/configs/insights?ids="+untestedID, http.StatusOK)["items"].(map[string]any)
-	if queuedState[untestedID].(map[string]any)["benchmark_state"] != "queued" {
-		t.Fatalf("a config with a waiting job must report queued: %v", queuedState)
-	}
-
 	if n, _, err := scoring.PruneHistory(ctx, rt, 48*time.Hour); err != nil {
 		t.Fatalf("history pruning as the runtime role: %v", err)
 	} else if n < 0 {

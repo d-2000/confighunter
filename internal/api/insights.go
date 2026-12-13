@@ -101,10 +101,10 @@ func (h InsightsHandler) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var seen7d, failed24h, tcp24h int
+	var seen7d, failed24h, tcp24h, untested int
 	var successRate *float64
 	var lastScored *time.Time
-	var schedulerAt *time.Time
+	var schedulerAt, oldestQueued, lastCompleted *time.Time
 	if err := h.DB.QueryRow(ctx, `SELECT count(*)::int FROM configs WHERE last_seen_at >= now() - interval '7 days'`).Scan(&seen7d); err != nil {
 		fail()
 		return
@@ -124,6 +124,14 @@ func (h InsightsHandler) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.DB.QueryRow(ctx, `SELECT max(created_at) FROM audit_logs WHERE actor='scheduler'`).Scan(&schedulerAt); err != nil {
+		fail()
+		return
+	}
+	if err := h.DB.QueryRow(ctx, `SELECT count(*)::int FROM configs c WHERE `+untestedConfigPredicate).Scan(&untested); err != nil {
+		fail()
+		return
+	}
+	if err := h.DB.QueryRow(ctx, `SELECT min(created_at) FILTER (WHERE status='queued'), max(completed_at) FROM jobs`).Scan(&oldestQueued, &lastCompleted); err != nil {
 		fail()
 		return
 	}
@@ -223,8 +231,8 @@ func (h InsightsHandler) overview(w http.ResponseWriter, r *http.Request) {
 		"generated_at": time.Now().UTC(),
 		"sources":      map[string]any{"total": sourcesTotal, "by_status": sourcesBy, "scores": sourceScoreStatus},
 		"configs":      map[string]any{"total": configsTotal, "by_status": configsBy, "by_protocol": protocols, "seen_last_7d": seen7d, "scores": configScoreStatus},
-		"jobs":         map[string]any{"total": jobsTotal, "by_status": jobsBy, "queued_by_queue": queued, "failed_24h": failed24h},
-		"benchmarks":   map[string]any{"tcp_results_24h": tcp24h, "tcp_success_rate_24h": successRate, "hourly": hourly},
+		"jobs":         map[string]any{"total": jobsTotal, "by_status": jobsBy, "queued_by_queue": queued, "failed_24h": failed24h, "oldest_queued_at": oldestQueued, "last_completed_at": lastCompleted},
+		"benchmarks":   map[string]any{"tcp_results_24h": tcp24h, "tcp_success_rate_24h": successRate, "hourly": hourly, "untested_configs": untested},
 		"scores":       map[string]any{"last_calculated_at": lastScored},
 		"scheduler":    map[string]any{"last_activity_at": schedulerAt},
 		"top_sources":  topSources,
@@ -361,7 +369,9 @@ func (h InsightsHandler) configInsights(w http.ResponseWriter, r *http.Request) 
 	rows, err := h.DB.Query(r.Context(), `
 		SELECT c.id::text,
 		       (SELECT count(*)::int FROM source_config_links l WHERE l.config_id = c.id),
-		       (SELECT max(measured_at) FROM test_results t WHERE t.config_id = c.id)
+		       (SELECT max(measured_at) FROM test_results t WHERE t.config_id = c.id),
+		       (SELECT j.status FROM jobs j WHERE j.job_type = 'benchmark_tcp' AND j.status IN ('queued','running')
+		        AND j.payload->>'config_id' = c.id::text ORDER BY (j.status = 'running') DESC LIMIT 1)
 		FROM configs c WHERE c.id::text = ANY($1)`, ids)
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "config insights are unavailable")
@@ -371,12 +381,13 @@ func (h InsightsHandler) configInsights(w http.ResponseWriter, r *http.Request) 
 		var id string
 		var sources int
 		var measured *time.Time
-		if err := rows.Scan(&id, &sources, &measured); err != nil {
+		var state *string
+		if err := rows.Scan(&id, &sources, &measured, &state); err != nil {
 			rows.Close()
 			writeAuthError(w, http.StatusInternalServerError, "config insights are unavailable")
 			return
 		}
-		items[id] = map[string]any{"source_count": sources, "last_measured_at": measured, "regions": []map[string]any{}}
+		items[id] = map[string]any{"source_count": sources, "last_measured_at": measured, "benchmark_state": state, "regions": []map[string]any{}}
 	}
 	rows.Close()
 

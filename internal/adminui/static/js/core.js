@@ -165,12 +165,13 @@ CH.api = async function api(path, o = {}) {
   }
   return d;
 };
-const KNOWN = [[/disabled/i, "این قابلیت در این استقرار غیرفعال است."], [/authentication required/i, "نشست منقضی شده؛ دوباره وارد شوید."], [/CSRF/i, "اعتبار درخواست منقضی شده؛ صفحه را تازه کنید."],
+const KNOWN = [[/config batch could not be parsed/i, "هیچ کانفیگ معتبری در متن پیدا نشد. متن باید شامل لینک‌های vless:// ، vmess:// ، trojan:// ، ss:// یا محتوای یک Subscription باشد. اگر فقط «لینک Subscription» (آدرس http) داری، آن را از صفحه‌ی «منابع» اضافه کن تا سامانه خودش دریافتش کند.", true],
+  [/disabled/i, "این قابلیت در این استقرار غیرفعال است."], [/authentication required/i, "نشست منقضی شده؛ دوباره وارد شوید."], [/CSRF/i, "اعتبار درخواست منقضی شده؛ صفحه را تازه کنید."],
   [/too many/i, "تعداد درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید."], [/unavailable/i, "سرویس موقتاً در دسترس نیست."]];
 CH.friendlyError = (msg, status) => {
   if (!msg) return "درخواست ناموفق (" + status + ")";
   const hit = KNOWN.find(([re]) => re.test(msg));
-  return hit ? hit[1] + " (" + msg + ")" : msg;
+  return hit ? (hit[2] ? hit[1] : hit[1] + " (" + msg + ")") : msg;
 };
 CH.qs = obj => {
   const p = new URLSearchParams();

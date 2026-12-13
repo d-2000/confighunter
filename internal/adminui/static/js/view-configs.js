@@ -160,7 +160,7 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
           const regions = (ins.items[r.id] || {}).regions || [];
           const profile = W.select([["quick", "Quick"], ["standard", "Standard"], ["deep", "Deep"]], "quick", { "aria-label": "پروفایل تست" });
           const tcp = W.btn("اجرای تست TCP", { icon: "wifi", kind: "primary", onClick: () => W.busy(tcp, async () => { await runBench(r.id, profile.value); scoresTabReload(); }) });
-          const iso = W.btn("Benchmark ایزوله", { icon: "shield", onClick: () => W.busy(iso, async () => { try { const q = await CH.api("/admin/configs/" + r.id + "/benchmark-isolated", { method: "POST" }); CH.ui.ok("درخواست ثبت شد: " + q.status); scoresTabReload(); } catch (e) { CH.ui.err(e); } }) });
+          const iso = W.btn("Benchmark ایزوله", { icon: "shield", onClick: () => W.busy(iso, async () => { if (!await CH.ui.confirm({ title: "تأیید Benchmark ایزوله", body: "درخواست اجرای ایزوله برای همین کانفیگ ثبت شود؟ اجرای واقعی فقط در صورت فعال بودن کنترل‌های Runner و Egress انجام می‌شود.", ok: "تأیید درخواست" })) return; try { const q = await CH.api("/admin/configs/" + r.id + "/benchmark-isolated", { method: "POST" }); CH.ui.ok("درخواست ثبت شد: " + q.status); scoresTabReload(); } catch (e) { CH.ui.err(e); } }) });
           const runTable = W.table({ rowKey: "id", columns: [
             { key: "t", label: "زمان", render: x => fmt.dt(x.started_at || x.finished_at) === "—" ? "در صف" : fmt.dt(x.started_at || x.finished_at) },
             { key: "p", label: "پروفایل", render: x => x.profile }, { key: "rg", label: "منطقه", render: x => x.region },
@@ -204,8 +204,7 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
         } catch (e) { preview = null; importBtn.disabled = true; CH.ui.err(e); } }) });
       importBtn.onclick = () => W.busy(importBtn, async () => {
         if (!preview || snap !== text.value) { CH.ui.toast("متن پس از پیش‌نمایش تغییر کرده؛ دوباره بررسی کنید.", "warn"); importBtn.disabled = true; return; }
-        try { const r = await CH.api("/admin/configs/import", { method: "POST", body: JSON.stringify({ content: text.value }) }); const n = r.imported != null ? r.imported : r.accepted; CH.ui.ok(fmt.int(n) + " کانفیگ به‌صورت خصوصی ثبت شد"); d.close(); await load();
-           } catch (e) { CH.ui.err(e); } });
+        try { const r = await CH.api("/admin/configs/import", { method: "POST", body: JSON.stringify({ content: text.value }) }); const n = r.imported != null ? r.imported : r.accepted; CH.ui.ok(fmt.int(n) + " کانفیگ به‌صورت خصوصی ثبت شد"); d.close(); await load(); } catch (e) { CH.ui.err(e); } });
       function checkUrls() {
         const lines = text.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
         CH.clear(urlWarn);

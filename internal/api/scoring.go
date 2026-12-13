@@ -96,27 +96,42 @@ func (h ScoringHandler) list(w http.ResponseWriter, r *http.Request, configs boo
 		return
 	}
 
+	var ids []string
+	if raw := strings.TrimSpace(r.URL.Query().Get("ids")); raw != "" {
+		parsed, ok := parseIDs(raw, 100)
+		if !ok {
+			writeAuthError(w, http.StatusBadRequest, "ids must be 1 to 100 comma-separated UUIDs")
+			return
+		}
+		ids = parsed
+	}
+
+	// Rows carry the display fields the console needs (name, protocol), so a score
+	// table does not have to join against the source and config lists itself.
 	query := `
-		SELECT source_id::text, ''::text, score, confidence, status,
-			observations_count, calculated_at, components
-		FROM source_scores
-		WHERE is_current
-		ORDER BY (status='scored') DESC, score DESC NULLS LAST, confidence DESC, source_id
+		SELECT ss.source_id::text, ''::text, ss.score, ss.confidence, ss.status,
+			ss.observations_count, ss.calculated_at, ss.components,
+			COALESCE(NULLIF(s.display_name, ''), s.canonical_url), s.canonical_url, s.source_type, ''::text
+		FROM source_scores ss JOIN sources s ON s.id = ss.source_id
+		WHERE ss.is_current AND ($3::text[] IS NULL OR ss.source_id::text = ANY($3))
+		ORDER BY (ss.status='scored') DESC, ss.score DESC NULLS LAST, ss.confidence DESC, ss.source_id
 		LIMIT $1 OFFSET $2`
 	if configs {
 		query = `
-			SELECT config_id::text, region, score, confidence, status,
-				observations_count, calculated_at, components
-			FROM config_scores
-			WHERE is_current AND probe_id IS NULL AND ($3 = '' OR region=$3)
-			ORDER BY (status='scored') DESC, score DESC NULLS LAST, confidence DESC, region, config_id
+			SELECT cs.config_id::text, cs.region, cs.score, cs.confidence, cs.status,
+				cs.observations_count, cs.calculated_at, cs.components,
+				COALESCE(c.display_name, ''), c.protocol, c.status, ''::text
+			FROM config_scores cs JOIN configs c ON c.id = cs.config_id
+			WHERE cs.is_current AND cs.probe_id IS NULL AND ($3 = '' OR cs.region=$3)
+				AND ($4::text[] IS NULL OR cs.config_id::text = ANY($4))
+			ORDER BY (cs.status='scored') DESC, cs.score DESC NULLS LAST, cs.confidence DESC, cs.region, cs.config_id
 			LIMIT $1 OFFSET $2`
 	}
 	var rows pgx.Rows
 	if configs {
-		rows, err = h.DB.Query(r.Context(), query, limit, offset, region)
+		rows, err = h.DB.Query(r.Context(), query, limit, offset, region, ids)
 	} else {
-		rows, err = h.DB.Query(r.Context(), query, limit, offset)
+		rows, err = h.DB.Query(r.Context(), query, limit, offset, ids)
 	}
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "scores unavailable")
@@ -134,7 +149,8 @@ func (h ScoringHandler) list(w http.ResponseWriter, r *http.Request, configs boo
 		var observations int
 		var calculated time.Time
 		var raw []byte
-		if err := rows.Scan(&id, &region, &score, &confidence, &status, &observations, &calculated, &raw); err != nil {
+		var name, extraA, extraB, extraC string
+		if err := rows.Scan(&id, &region, &score, &confidence, &status, &observations, &calculated, &raw, &name, &extraA, &extraB, &extraC); err != nil {
 			writeAuthError(w, http.StatusInternalServerError, "scores unavailable")
 			return
 		}
@@ -150,8 +166,10 @@ func (h ScoringHandler) list(w http.ResponseWriter, r *http.Request, configs boo
 		if configs {
 			item["config_id"] = id
 			item["region"] = region
+			item["display_name"], item["protocol"], item["config_status"] = name, extraA, extraB
 		} else {
 			item["source_id"] = id
+			item["name"], item["url"], item["type"] = name, extraA, extraB
 		}
 		items = append(items, item)
 	}

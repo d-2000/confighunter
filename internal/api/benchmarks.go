@@ -102,7 +102,7 @@ func (h BenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark job could not be queued")
 		return
 	}
-	_, err = tx.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'benchmark.requested',jsonb_build_object('config_id',$2,'test_run_id',$3,'profile',$4))", session.Username, configID, runID, input.Profile)
+	err = writeAudit(r.Context(), tx, session.Username, "benchmark.requested", map[string]any{"config_id": configID, "test_run_id": runID, "profile": input.Profile})
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark audit failed")
 		return

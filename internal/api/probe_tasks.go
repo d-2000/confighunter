@@ -129,7 +129,7 @@ func (h ProbeTaskHandler) enqueue(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, http.StatusConflict, "an equivalent probe task may already be active")
 		return
 	}
-	_, err = tx.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'probe.benchmark.queued',jsonb_build_object('probe_id',$2,'config_id',$3,'test_run_id',$4,'profile',$5))", session.Username, r.PathValue("id"), in.ConfigID, runID, in.Profile)
+	err = writeAudit(r.Context(), tx, session.Username, "probe.benchmark.queued", map[string]any{"probe_id": r.PathValue("id"), "config_id": in.ConfigID, "test_run_id": runID, "profile": in.Profile})
 	if err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "probe task audit failed")
 		return

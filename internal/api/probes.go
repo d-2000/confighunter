@@ -92,7 +92,7 @@ func (h ProbeHandler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if session, ok := AdminSessionFromContext(r.Context()); ok {
-		if _, err := h.DB.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'probe.created',jsonb_build_object('probe_id',$2,'region',$3))", session.Username, id, input.Region); err != nil {
+		if err := writeAudit(r.Context(), h.DB, session.Username, "probe.created", map[string]any{"probe_id": id, "region": input.Region}); err != nil {
 			writeAuthError(w, http.StatusInternalServerError, "probe registration audit failed")
 			return
 		}
@@ -152,7 +152,7 @@ func (h ProbeHandler) revoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if session, ok := AdminSessionFromContext(r.Context()); ok {
-		if _, err := tx.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'probe.revoked',jsonb_build_object('probe_id',$2))", session.Username, r.PathValue("id")); err != nil {
+		if err := writeAudit(r.Context(), tx, session.Username, "probe.revoked", map[string]any{"probe_id": r.PathValue("id")}); err != nil {
 			writeAuthError(w, http.StatusInternalServerError, "probe revocation audit failed")
 			return
 		}

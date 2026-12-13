@@ -32,5 +32,5 @@ Invalid values stop the worker at startup instead of being ignored.
 ## Known limits
 
 - Benchmarks are TCP-connect only. A successful connect to a CDN or fronted address does not prove the proxy works, so scores stay provisional until a handshake or engine stage exists.
-- `verified` is still set by an administrator; the scheduler does not approve configs, and probe tasks still require `verified`.
+- `verified` is deliberately **not** settable through the API (a unit test enforces this): it is reserved for the system. Nothing in the code base assigns it yet, so probe tasks, which require `verified`, cannot be queued until a verification stage exists. The scheduler never approves configs.
 - The first successful refresh of a `pending` source is manual by design.

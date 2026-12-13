@@ -103,7 +103,7 @@ func (h IsolatedBenchmarkHandler) enqueue(w http.ResponseWriter, r *http.Request
 		writeAuthError(w, http.StatusInternalServerError, "benchmark job could not be queued")
 		return
 	}
-	if _, err := tx.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'benchmark.isolated_requested',jsonb_build_object('config_id',$2,'test_run_id',$3))", session.Username, configID, runID); err != nil {
+	if err := writeAudit(r.Context(), tx, session.Username, "benchmark.isolated_requested", map[string]any{"config_id": configID, "test_run_id": runID}); err != nil {
 		writeAuthError(w, http.StatusInternalServerError, "benchmark audit failed")
 		return
 	}

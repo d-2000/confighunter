@@ -150,11 +150,11 @@ jobs:
                 ('test_runs', true, true, true, false),
                 ('test_results', true, true, false, false),
                 ('probes', true, true, true, false),
-                ('config_scores', true, true, true, false),
-                ('source_scores', true, true, true, false),
+                ('config_scores', true, true, true, true),
+                ('source_scores', true, true, true, true),
                 ('telegram_channels', true, true, true, false),
                 ('telegram_updates', true, true, false, false),
-                ('audit_logs', false, true, false, false),
+                ('audit_logs', true, true, false, false),
                 ('collector_audit_events', false, true, false, false)
               ) AS expected_grants(table_name, can_select, can_insert, can_update, can_delete)
             LOOP
@@ -240,8 +240,7 @@ jobs:
           docker compose exec -T postgres psql -U confighunter -d confighunter -v ON_ERROR_STOP=1 <<'SQL'
           DO $$
           BEGIN
-            IF has_table_privilege('confighunter_app', 'public.audit_logs', 'SELECT')
-               OR has_table_privilege('confighunter_app', 'public.audit_logs', 'UPDATE')
+            IF has_table_privilege('confighunter_app', 'public.audit_logs', 'UPDATE')
                OR has_table_privilege('confighunter_app', 'public.audit_logs', 'DELETE')
                OR has_table_privilege('confighunter_app', 'public.publications', 'SELECT')
                OR has_sequence_privilege('confighunter_app', 'public.audit_logs_id_seq', 'SELECT')

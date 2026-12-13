@@ -71,7 +71,6 @@ func TestConsoleEndpointsWorkWithRuntimeRolePrivileges(t *testing.T) {
 	mux := http.NewServeMux()
 	(InsightsHandler{DB: rt}).Register(mux)
 	(ScoringHandler{DB: rt}).Register(mux)
-	h := asAdmin(mux)
 
 	overview := getJSON(t, mux, "/admin/overview", http.StatusOK)
 	bench := overview["benchmarks"].(map[string]any)

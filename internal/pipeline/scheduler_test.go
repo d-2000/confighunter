@@ -217,6 +217,10 @@ func TestSchedulerQueuesBenchmarksForUnmeasuredAndStaleConfigsOnly(t *testing.T)
 	if _, _, ok, err := EnqueueTCPBenchmark(ctx, db, active, "quick", "test"); err != nil || !ok {
 		t.Fatalf("seed active benchmark: ok=%v err=%v", ok, err)
 	}
+	// This database is reused by integration tests; count only this test's audit rows.
+	if _, err := db.Exec(ctx, `DELETE FROM audit_logs WHERE actor='scheduler' AND action='benchmark.requested'`); err != nil {
+		t.Fatal(err)
+	}
 
 	s := newTestScheduler(t, db, nil)
 	report, err := s.Tick(ctx)
@@ -371,7 +375,8 @@ func TestSchedulerWorksWithRuntimeRolePrivileges(t *testing.T) {
 	ctx := context.Background()
 	past := time.Now().UTC().Add(-time.Minute)
 	insertSource(t, admin, "https://example.org/role-due.txt", "active", &past, 0)
-	insertConfig(t, admin, "role-config", "candidate", time.Now().UTC())
+	configID := insertConfig(t, admin, "role-config", "candidate", time.Now().UTC())
+	linkConfigToSource(t, admin, configID, time.Now().UTC())
 
 	cfg, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
 	if err != nil {

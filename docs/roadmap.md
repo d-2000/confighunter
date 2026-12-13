@@ -88,8 +88,10 @@ This roadmap tracks repository implementation, not production deployment. A chec
 ## P4b — Automation
 - [x] Opt-in background scheduler in the worker (`SCHEDULER_ENABLED=true`): queues collection for active sources that are due (with failure back-off and a failure cap), queues bounded TCP-connect benchmarks for unmeasured or stale configs with queue back-pressure, recalculates scores and prunes history. Leader-locked so multiple workers never double-schedule. See `docs/scheduler.md`.
 - [x] Oversized feeds are truncated at the per-source config limit (`truncated_at_limit` on the snapshot) instead of being rejected whole.
-- [ ] Automatic approval policy (for example promoting configs to `verified` after repeated successful tests); today `verified` stays an administrator decision and gates probe tasks.
+- [ ] System-controlled promotion to `verified` (for example after repeated successful tests including a handshake stage). Today nothing assigns `verified`, the API forbids setting it by hand, and probe tasks require it, so probe benchmarks cannot be queued yet.
 - [ ] TLS/SNI handshake stage between TCP connect and engine tests.
+- [x] Admin console rewrite: dashboard with smart insights, sources/configs/scores/jobs/activity/probes/telegram/settings pages, command palette, dark/light themes, responsive layout (see `docs/admin-console.md`).
+- [x] Fixed audit logging for manual benchmarks, isolated benchmarks, probes and Telegram channels, which failed on real PostgreSQL.
 - [ ] Top-100 configs / top-5 subscriptions publishing endpoints and Telegram bot.
 
 ## P5 — Scoring

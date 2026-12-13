@@ -221,7 +221,7 @@ func (h TelegramHandler) add(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, 409, "channel already registered")
 		return
 	}
-	_, err = tx.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'telegram.channel.added',jsonb_build_object('chat_id',$2::text,'username',$3))", session.Username, strconv.FormatInt(in.ChatID, 10), in.Username)
+	err = writeAudit(r.Context(), tx, session.Username, "telegram.channel.added", map[string]any{"chat_id": strconv.FormatInt(in.ChatID, 10), "username": in.Username})
 	if err != nil {
 		writeAuthError(w, 500, "channel audit failed")
 		return
@@ -262,7 +262,7 @@ func (h TelegramHandler) toggle(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, 404, "channel not found")
 		return
 	}
-	_, err = h.DB.Exec(r.Context(), "INSERT INTO audit_logs(actor,action,metadata) VALUES($1,'telegram.channel.status_changed',jsonb_build_object('chat_id',$2::text,'enabled',$3))", session.Username, strconv.FormatInt(id, 10), in.Enabled)
+	err = writeAudit(r.Context(), h.DB, session.Username, "telegram.channel.status_changed", map[string]any{"chat_id": strconv.FormatInt(id, 10), "enabled": in.Enabled})
 	if err != nil {
 		writeAuthError(w, 500, "channel audit failed")
 		return

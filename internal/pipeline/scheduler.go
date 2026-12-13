@@ -38,12 +38,12 @@ type SchedulerConfig struct {
 
 func DefaultSchedulerConfig() SchedulerConfig {
 	return SchedulerConfig{
-		Interval:             time.Minute,
-		MaxSourcesPerTick:    20,
-		MaxSourceFailures:    20,
-		ScoringInterval:      15 * time.Minute,
-		PruneInterval:        24 * time.Hour,
-		HistoryRetention:     90 * 24 * time.Hour,
+		Interval:          time.Minute,
+		MaxSourcesPerTick: 20,
+		MaxSourceFailures: 20,
+		ScoringInterval:   15 * time.Minute,
+		PruneInterval:     24 * time.Hour,
+		HistoryRetention:  90 * 24 * time.Hour,
 	}
 }
 

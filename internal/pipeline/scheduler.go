@@ -18,23 +18,13 @@ import (
 const schedulerLockID int64 = 0x4348534348454455
 
 // SchedulerConfig bounds everything the scheduler may enqueue. The scheduler only
-// enqueues work the administrator can already request by hand: collection of
-// sources that were activated manually, and TCP-connect benchmarks of public
-// endpoints. It never executes a configuration.
+// enqueues collection jobs for sources that the administrator activated manually.
+// Benchmark jobs are never scheduled automatically.
 type SchedulerConfig struct {
 	// Interval between scheduling ticks.
 	Interval time.Duration
 	// MaxSourcesPerTick caps collection jobs enqueued per tick.
 	MaxSourcesPerTick int
-	// MaxBenchmarksPerTick caps TCP benchmark jobs enqueued per tick.
-	MaxBenchmarksPerTick int
-	// MaxQueuedBenchmarks is a backpressure cap on queued benchmark jobs.
-	MaxQueuedBenchmarks int
-	// BenchmarkRetestAfter is how old the newest external measurement must be
-	// before a config is measured again.
-	BenchmarkRetestAfter time.Duration
-	// ConfigMaxAge limits benchmarks to configs seen from a source recently.
-	ConfigMaxAge time.Duration
 	// MaxSourceFailures stops scheduling a source after this many consecutive
 	// failures until an administrator refreshes or re-enables it.
 	MaxSourceFailures int
@@ -50,10 +40,6 @@ func DefaultSchedulerConfig() SchedulerConfig {
 	return SchedulerConfig{
 		Interval:             time.Minute,
 		MaxSourcesPerTick:    20,
-		MaxBenchmarksPerTick: 50,
-		MaxQueuedBenchmarks:  200,
-		BenchmarkRetestAfter: 6 * time.Hour,
-		ConfigMaxAge:         7 * 24 * time.Hour,
 		MaxSourceFailures:    20,
 		ScoringInterval:      15 * time.Minute,
 		PruneInterval:        24 * time.Hour,
@@ -68,14 +54,6 @@ func (c SchedulerConfig) Validate() error {
 		return errors.New("pipeline: scheduler interval must be between 10s and 1h")
 	case c.MaxSourcesPerTick < 1 || c.MaxSourcesPerTick > 500:
 		return errors.New("pipeline: scheduler max sources per tick must be between 1 and 500")
-	case c.MaxBenchmarksPerTick < 1 || c.MaxBenchmarksPerTick > 1000:
-		return errors.New("pipeline: scheduler max benchmarks per tick must be between 1 and 1000")
-	case c.MaxQueuedBenchmarks < 1 || c.MaxQueuedBenchmarks > 5000:
-		return errors.New("pipeline: scheduler queued benchmark cap must be between 1 and 5000")
-	case c.BenchmarkRetestAfter < 10*time.Minute:
-		return errors.New("pipeline: scheduler benchmark retest interval must be at least 10m")
-	case c.ConfigMaxAge < time.Hour:
-		return errors.New("pipeline: scheduler config max age must be at least 1h")
 	case c.MaxSourceFailures < 1:
 		return errors.New("pipeline: scheduler max source failures must be positive")
 	case c.ScoringInterval < 0 || (c.ScoringInterval > 0 && c.ScoringInterval < time.Minute):
@@ -123,8 +101,7 @@ func NewScheduler(db *pgxpool.Pool, logger *slog.Logger, cfg SchedulerConfig) (*
 // Run ticks until ctx is cancelled. A failing step is logged and retried on the
 // next tick; it never stops the worker.
 func (s *Scheduler) Run(ctx context.Context) error {
-	s.logger.Info("scheduler started", "interval", s.cfg.Interval.String(),
-		"max_sources_per_tick", s.cfg.MaxSourcesPerTick, "max_benchmarks_per_tick", s.cfg.MaxBenchmarksPerTick)
+	s.logger.Info("scheduler started", "interval", s.cfg.Interval.String(), "max_sources_per_tick", s.cfg.MaxSourcesPerTick)
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -232,70 +209,6 @@ func (s *Scheduler) enqueueDueSources(ctx context.Context) (int, error) {
 		}
 	}
 	return len(ids), nil
-}
-
-// enqueueDueBenchmarks queues quick TCP-connect benchmarks for configs that were
-// never measured or whose newest external measurement is older than
-// BenchmarkRetestAfter. Disabled and rejected configs are skipped, as are configs
-// that no source has published recently.
-func (s *Scheduler) enqueueDueBenchmarks(ctx context.Context) (int, error) {
-	var queued int
-	if err := s.db.QueryRow(ctx, `SELECT count(*)::int FROM jobs WHERE queue_name = 'benchmark' AND status = 'queued'`).Scan(&queued); err != nil {
-		return 0, fmt.Errorf("pipeline: scheduler count queued benchmarks: %w", err)
-	}
-	budget := s.cfg.MaxQueuedBenchmarks - queued
-	if budget > s.cfg.MaxBenchmarksPerTick {
-		budget = s.cfg.MaxBenchmarksPerTick
-	}
-	if budget <= 0 {
-		return 0, nil
-	}
-	rows, err := s.db.Query(ctx, `
-		SELECT c.id::text FROM configs c
-		WHERE c.status NOT IN ('disabled','rejected')
-		  AND EXISTS (
-		      SELECT 1 FROM source_config_links l
-		      WHERE l.config_id = c.id
-		        AND l.last_seen_at >= now() - make_interval(secs => $2))
-		  AND NOT EXISTS (
-		      SELECT 1 FROM jobs j
-		      WHERE j.job_type = 'benchmark_tcp' AND j.status IN ('queued','running')
-		        AND j.dedupe_key = 'benchmark:' || c.id::text || ':quick')
-		  AND COALESCE((SELECT max(COALESCE(tr.finished_at, tr.started_at))
-		                FROM test_runs tr WHERE tr.config_id = c.id AND tr.region = 'external'),
-		               'epoch'::timestamptz) < now() - make_interval(secs => $3)
-		ORDER BY COALESCE((SELECT max(COALESCE(tr.finished_at, tr.started_at))
-		                   FROM test_runs tr WHERE tr.config_id = c.id AND tr.region = 'external'),
-		                  'epoch'::timestamptz), c.last_seen_at DESC
-		LIMIT $1`, budget, s.cfg.ConfigMaxAge.Seconds(), s.cfg.BenchmarkRetestAfter.Seconds())
-	if err != nil {
-		return 0, fmt.Errorf("pipeline: scheduler select due benchmarks: %w", err)
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, fmt.Errorf("pipeline: scheduler scan config: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return 0, fmt.Errorf("pipeline: scheduler iterate configs: %w", err)
-	}
-	rows.Close()
-	created := 0
-	for _, id := range ids {
-		_, _, ok, err := EnqueueTCPBenchmark(ctx, s.db, id, "quick", "scheduler")
-		if err != nil {
-			return created, err
-		}
-		if ok {
-			created++
-		}
-	}
-	return created, nil
 }
 
 // EnqueueTCPBenchmark creates a queued TCP-connect test run and its job. It uses

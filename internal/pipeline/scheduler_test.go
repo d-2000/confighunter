@@ -197,7 +197,7 @@ func TestSchedulerNeverQueuesBenchmarksAutomatically(t *testing.T) {
 	if err := db.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE job_type='benchmark_tcp' AND status IN ('queued','running') AND payload->>'config_id'=$1", configID).Scan(&queued); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit_logs WHERE actor='scheduler' AND action='benchmark.requested'").Scan(&audits); err != nil {
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit_logs WHERE actor='scheduler' AND action='benchmark.requested' AND metadata->>'config_id'=$1", configID).Scan(&audits); err != nil {
 		t.Fatal(err)
 	}
 	if queued != 0 || audits != 0 {

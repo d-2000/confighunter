@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -19,10 +18,6 @@ func TestSchedulerConfigValidation(t *testing.T) {
 		"fast interval":     func(c *SchedulerConfig) { c.Interval = time.Second },
 		"zero sources":      func(c *SchedulerConfig) { c.MaxSourcesPerTick = 0 },
 		"too many sources":  func(c *SchedulerConfig) { c.MaxSourcesPerTick = 501 },
-		"zero benchmarks":   func(c *SchedulerConfig) { c.MaxBenchmarksPerTick = 0 },
-		"queue cap":         func(c *SchedulerConfig) { c.MaxQueuedBenchmarks = 5001 },
-		"fast retest":       func(c *SchedulerConfig) { c.BenchmarkRetestAfter = time.Minute },
-		"short config age":  func(c *SchedulerConfig) { c.ConfigMaxAge = time.Minute },
 		"no failure limit":  func(c *SchedulerConfig) { c.MaxSourceFailures = 0 },
 		"tiny scoring tick": func(c *SchedulerConfig) { c.ScoringInterval = time.Second },
 		"negative scoring":  func(c *SchedulerConfig) { c.ScoringInterval = -time.Minute },
@@ -182,113 +177,30 @@ func TestSchedulerRespectsSourceLimitPerTick(t *testing.T) {
 	}
 }
 
-func TestSchedulerQueuesBenchmarksForUnmeasuredAndStaleConfigsOnly(t *testing.T) {
+func TestSchedulerNeverQueuesBenchmarksAutomatically(t *testing.T) {
 	db := integrationDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-
-	fresh := insertConfig(t, db, "sched-new", "candidate", now)
-	retest := insertConfig(t, db, "sched-retest", "verified", now)
-	recent := insertConfig(t, db, "sched-recent", "candidate", now)
-	disabled := insertConfig(t, db, "sched-disabled", "disabled", now)
-	rejected := insertConfig(t, db, "sched-rejected", "rejected", now)
-	old := insertConfig(t, db, "sched-old", "candidate", now.Add(-30*24*time.Hour))
-	active := insertConfig(t, db, "sched-active", "candidate", now)
-	manual := insertConfig(t, db, "sched-manual", "candidate", now)
-
-	for _, item := range []struct {
-		id   string
-		seen time.Time
-	}{{fresh, now}, {retest, now}, {recent, now}, {disabled, now}, {rejected, now}, {old, now.Add(-30 * 24 * time.Hour)}, {active, now}} {
-		linkConfigToSource(t, db, item.id, item.seen)
-	}
-
-	addRun := func(configID string, finished time.Time, region string) {
-		if _, err := db.Exec(ctx, `
-			INSERT INTO test_runs(config_id, profile, engine, started_at, finished_at, status, region)
-			VALUES ($1::uuid, 'quick', 'tcp-connect-v1', $2, $2, 'succeeded', $3)`, configID, finished, region); err != nil {
-			t.Fatal(err)
-		}
-	}
-	addRun(retest, now.Add(-12*time.Hour), "external")
-	addRun(recent, now.Add(-time.Hour), "external")
-	// A measurement from another region does not count as an external retest.
-	addRun(fresh, now.Add(-time.Hour), "iran-vps")
-	if _, _, ok, err := EnqueueTCPBenchmark(ctx, db, active, "quick", "test"); err != nil || !ok {
-		t.Fatalf("seed active benchmark: ok=%v err=%v", ok, err)
-	}
-	// This database is reused by integration tests; count only this test's audit rows.
-	if _, err := db.Exec(ctx, `DELETE FROM audit_logs WHERE actor='scheduler' AND action='benchmark.requested'`); err != nil {
-		t.Fatal(err)
-	}
+	configID := insertConfig(t, db, "scheduler-manual-approval", "candidate", now)
+	linkConfigToSource(t, db, configID, now)
 
 	s := newTestScheduler(t, db, nil)
 	report, err := s.Tick(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.BenchmarksQueued != 2 {
-		t.Fatalf("queued %d benchmarks, want 2 (fresh + retest)", report.BenchmarksQueued)
+	if report.BenchmarksQueued != 0 {
+		t.Fatalf("scheduler queued %d benchmarks; want 0", report.BenchmarksQueued)
 	}
-	queued := map[string]bool{}
-	rows, err := db.Query(ctx, `SELECT payload->>'config_id' FROM jobs WHERE job_type='benchmark_tcp' AND status='queued'`)
-	if err != nil {
+	var queued, audits int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE job_type='benchmark_tcp' AND status IN ('queued','running') AND payload->>'config_id'=$1", configID).Scan(&queued); err != nil {
 		t.Fatal(err)
 	}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		queued[id] = true
-	}
-	rows.Close()
-	for name, id := range map[string]string{"unmeasured": fresh, "stale measurement": retest, "already queued": active} {
-		if !queued[id] {
-			t.Errorf("%s config has no queued benchmark", name)
-		}
-	}
-	for name, id := range map[string]string{"recently measured": recent, "disabled": disabled, "rejected": rejected, "not seen recently": old, "manual import without source link": manual} {
-		if queued[id] {
-			t.Errorf("%s config must not be queued", name)
-		}
-	}
-
-	var runs, audits int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM test_runs WHERE status='queued' AND region='external' AND engine='tcp-connect-v1'`).Scan(&runs); err != nil {
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit_logs WHERE actor='scheduler' AND action='benchmark.requested'").Scan(&audits); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE actor='scheduler' AND action='benchmark.requested'`).Scan(&audits); err != nil {
-		t.Fatal(err)
-	}
-	if runs != 3 || audits != 2 {
-		t.Fatalf("queued external runs=%d scheduler audits=%d, want 3 and 2", runs, audits)
-	}
-}
-
-func TestSchedulerBenchmarkBackpressure(t *testing.T) {
-	db := integrationDB(t)
-	now := time.Now().UTC()
-	for i := 0; i < 6; i++ {
-		id := insertConfig(t, db, fmt.Sprintf("sched-pressure-%d", i), "candidate", now)
-		linkConfigToSource(t, db, id, now)
-	}
-	s := newTestScheduler(t, db, func(c *SchedulerConfig) { c.MaxQueuedBenchmarks = 4; c.MaxBenchmarksPerTick = 3 })
-	for i, want := range []int{3, 1, 0} {
-		report, err := s.Tick(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if report.BenchmarksQueued != want {
-			t.Fatalf("tick %d queued %d benchmarks, want %d", i, report.BenchmarksQueued, want)
-		}
-	}
-	var queued int
-	if err := db.QueryRow(context.Background(), `SELECT count(*) FROM jobs WHERE queue_name='benchmark' AND status='queued'`).Scan(&queued); err != nil {
-		t.Fatal(err)
-	}
-	if queued != 4 {
-		t.Fatalf("queued benchmark jobs = %d, want the cap of 4", queued)
+	if queued != 0 || audits != 0 {
+		t.Fatalf("automatic benchmark side effects: queued=%d audits=%d; want 0 and 0", queued, audits)
 	}
 }
 
@@ -402,7 +314,7 @@ func TestSchedulerWorksWithRuntimeRolePrivileges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a full scheduler tick must work with the restricted runtime role: %v", err)
 	}
-	if report.SourcesQueued != 1 || report.BenchmarksQueued != 1 || !report.Rescored {
+	if report.SourcesQueued != 1 || report.BenchmarksQueued != 0 || !report.Rescored {
 		t.Fatalf("unexpected tick report: %+v", report)
 	}
 }

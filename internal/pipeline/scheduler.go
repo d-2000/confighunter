@@ -145,11 +145,6 @@ func (s *Scheduler) Tick(ctx context.Context) (TickReport, error) {
 	} else {
 		report.SourcesQueued = n
 	}
-	if n, err := s.enqueueDueBenchmarks(ctx); err != nil {
-		errs = append(errs, err)
-	} else {
-		report.BenchmarksQueued = n
-	}
 	now := s.now()
 	if s.cfg.ScoringInterval > 0 && now.Sub(s.lastScoring) >= s.cfg.ScoringInterval {
 		if err := scoring.Recalculate(ctx, s.db, now); err != nil {

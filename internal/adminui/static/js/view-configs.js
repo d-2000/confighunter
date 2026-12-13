@@ -11,7 +11,15 @@ const tagsOf = s => s.split(/[,،\n]/).map(x => x.trim()).filter(Boolean);
 
 CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group: "فضای کاری", keys: "c",
   mount(el) {
-    const S = { protocol: "", status: "", visibility: "", q: "", offset: 0, limit: 50, items: [], ins: {}, total: 0, sel: new Set() };
+    const S = { protocol: "", status: "", visibility: "", q: "", offset: 0, limit: 50, items: [], ins: {}, total: 0, sel: new Set(), ov: null, timer: null };
+    const banner = h("div"), testAll = W.btn("", { icon: "wifi", kind: "primary", onClick: () => W.busy(testAll, async () => { await CH.runPending(); await load(); }) });
+    const testBadge = r => {
+      const x = S.ins[r.id] || {};
+      if (x.benchmark_state === "running") return W.badge("در حال تست", "info");
+      if (x.benchmark_state === "queued") return W.badge("در صف تست", "info");
+      if (x.last_measured_at) return h("span", { class: "test-done", title: fmt.dt(x.last_measured_at) }, W.badge("تست‌شده", "ok"), h("span", { class: "muted" }, fmt.rel(x.last_measured_at)));
+      return W.badge("تست‌نشده", "warn");
+    };
     const pager = h("div"), bulk = h("div", { class: "bulkbar", hidden: true });
     const protocolSel = W.select([["", "همه‌ی پروتکل‌ها"]], "", { "aria-label": "پروتکل", onchange: e => { S.protocol = e.target.value; S.offset = 0; load(); } });
     const statusSel = W.select([["", "همه‌ی وضعیت‌ها"]].concat(["new", "candidate", "verified", "stale", "disabled", "rejected"].map(s => [s, fmt.label("config", s)])), "", { "aria-label": "وضعیت", onchange: e => { S.status = e.target.value; S.offset = 0; load(); } });
@@ -28,9 +36,9 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
         { key: "lat", label: "تأخیر", cls: "col-num", sort: r => lat(bestRegion(S.ins[r.id])), render: r => fmt.ms(lat(bestRegion(S.ins[r.id]))) },
         { key: "rel", label: "پایداری", cls: "col-num", sort: r => { const g = bestRegion(S.ins[r.id]); return g && g.components && g.components.reliability_pct; }, render: r => { const g = bestRegion(S.ins[r.id]); return g && g.components && g.components.reliability_pct != null ? fmt.pct(g.components.reliability_pct) : "—"; } },
         { key: "src", label: "منبع", cls: "col-num", sort: r => (S.ins[r.id] || {}).source_count, render: r => fmt.int((S.ins[r.id] || {}).source_count) },
-        { key: "meas", label: "آخرین تست", sort: r => (S.ins[r.id] || {}).last_measured_at || "", render: r => fmt.rel((S.ins[r.id] || {}).last_measured_at) },
+        { key: "meas", label: "وضعیت تست", sort: r => { const x = S.ins[r.id] || {}; return x.benchmark_state ? "0" + x.benchmark_state : x.last_measured_at ? "2" + x.last_measured_at : "1"; }, render: testBadge },
         { key: "vis", label: "نمایش", render: r => h("span", { class: "muted" }, fmt.label("visibility", r.visibility)) },
-        { key: "act", label: "", cls: "col-act", render: r => h("button", { class: "icon-btn", "aria-label": "عملیات", onclick: e => rowMenu(e.currentTarget, r) }, CH.icon("more")) }
+        { key: "act", label: "", cls: "col-act", render: r => h("span", { class: "row-actions" }, W.iconBtn("play", "اجرای تست TCP برای این کانفیگ", async () => { await runBench(r.id, "quick"); load(); }), h("button", { class: "icon-btn", "aria-label": "عملیات", onclick: e => rowMenu(e.currentTarget, r) }, CH.icon("more"))) }
       ],
       onRow: r => detail(r, "info"),
       empty: W.empty({ icon: "layers", title: "کانفیگی یافت نشد", hint: "کانفیگ را وارد کنید یا منبعی را دریافت کنید.", action: W.btn("ورود کانفیگ", { icon: "plus", kind: "primary", onClick: () => importDrawer() }) })
@@ -88,6 +96,9 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
         S.items = page.items; S.total = page.total;
         S.ins = S.items.length ? (await CH.api("/admin/configs/insights?ids=" + S.items.map(i => i.id).join(","))).items : {};
         draw();
+        await loadOverview();
+        clearTimeout(S.timer);
+        if (Object.values(S.ins).some(i => i.benchmark_state)) S.timer = setTimeout(() => { if (CH.currentView() === "configs" && !CH.$("#overlays").children.length) load(); }, 5000);
       } catch (e) { CH.ui.err(e); }
     }
     function draw() {
@@ -95,9 +106,22 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
       table.setRows(q ? S.items.filter(r => (label(r) + " " + r.id + " " + (r.tags || []).join(" ")).toLowerCase().includes(q)) : S.items);
       CH.clear(pager).append(W.pager({ total: S.total, limit: S.limit, offset: S.offset, onPage: o => { S.offset = o; table.clear(); load(); } }));
     }
-    async function loadProtocols() {
+    async function loadOverview() {
       try {
         const o = await CH.api("/admin/overview");
+        S.ov = o;
+        const untested = o.benchmarks.untested_configs || 0, queued = o.jobs.by_status.queued || 0, running = o.jobs.by_status.running || 0;
+        CH.clear(testAll).append(CH.icon("wifi", 16), h("span", null, untested ? "شروع تست " + fmt.int(untested) + " کانفیگ تست‌نشده" : "همه‌ی کانفیگ‌ها تست شده‌اند"));
+        testAll.disabled = !untested;
+        CH.clear(banner);
+        if (CH.queueStalled(o)) banner.append(h("p", { class: "note note-warn" }, CH.icon("warn", 16), "تست‌ها در صف مانده‌اند و چیزی تمام نمی‌شود. سرویس worker باید اجرا باشد: docker compose ps و docker compose logs worker."));
+        else if (queued || running) banner.append(h("p", { class: "note" }, CH.icon("info", 16), "تست در حال انجام است: " + fmt.int(running) + " در حال اجرا و " + fmt.int(queued) + " در صف. این صفحه خودکار به‌روز می‌شود."));
+        return o;
+      } catch { return null; }
+    }
+    async function loadProtocols() {
+      try {
+        const o = S.ov || await CH.api("/admin/overview");
         const cur = protocolSel.value;
         CH.clear(protocolSel).append(...[["", "همه‌ی پروتکل‌ها"]].concat(Object.entries(o.configs.by_protocol).map(([k, v]) => [k, k + " (" + fmt.int(v) + ")"])).map(([v, l]) => h("option", { value: v, selected: v === cur }, l)));
       } catch { /* filter list is optional */ }
@@ -107,7 +131,8 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
       let cur = r;
       const body = h("div"), tabsHost = h("div");
       const d = CH.ui.drawer({ title: label(r), subtitle: r.id, wide: true, content: h("div", { class: "stack-gap" }, tabsHost, body) });
-      const show = t => { CH.clear(body); ({ info: infoTab, scores: scoresTab, versions: versionsTab })[t](); };
+      let seq = 0, active = tab; // a slow tab must never overwrite the tab the user switched to
+      const show = t => { active = t; seq++; CH.clear(body); ({ info: infoTab, scores: scoresTab, versions: versionsTab })[t](); };
       CH.clear(tabsHost).append(W.tabs([["info", "اطلاعات"], ["scores", "امتیاز و تست"], ["versions", "نسخه‌ها"]], tab, show));
       show(tab);
 
@@ -128,9 +153,11 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
           h("form", { class: "form-stack", onsubmit: e => e.preventDefault() }, W.field("نام نمایشی", name), W.field("یادداشت", notes), W.field("برچسب‌ها", tags), h("div", { class: "form-row" }, W.field("نمایش", vis), W.field("وضعیت", status)), save)));
       }
       async function scoresTab() {
+        const mine = seq;
         body.append(W.skeleton(4));
         try {
           const [ins, runs] = await Promise.all([CH.api("/admin/configs/insights?ids=" + r.id), CH.api("/admin/configs/" + r.id + "/benchmarks")]);
+          if (mine !== seq) return;
           const regions = (ins.items[r.id] || {}).regions || [];
           const profile = W.select([["quick", "Quick"], ["standard", "Standard"], ["deep", "Deep"]], "quick", { "aria-label": "پروفایل تست" });
           const tcp = W.btn("اجرای تست TCP", { icon: "wifi", kind: "primary", onClick: () => W.busy(tcp, async () => { await runBench(r.id, profile.value); scoresTabReload(); }) });
@@ -149,24 +176,26 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
               body: h("div", { class: "stack-gap" }, W.score(g.score, g.confidence), W.componentBars(g.components, COMP), g.components && g.components.median_latency_ms != null && g.components.latency_available ? h("p", { class: "muted" }, "میانه‌ی تأخیر: " + fmt.ms(g.components.median_latency_ms)) : null) }))) : W.empty({ icon: "chart", title: "هنوز امتیازی محاسبه نشده", hint: "هر کانفیگ دست‌کم به ۳ نتیجه‌ی تست نیاز دارد." }),
             h("p", { class: "note" }, CH.icon("info", 16), "امتیاز فعلی فقط بر اساس اتصال TCP است و نشان نمی‌دهد پروکسی واقعاً کار می‌کند."),
             W.card({ title: "سابقه‌ی تست‌ها", body: runTable.el })));
-        } catch (e) { CH.clear(body).append(W.empty({ icon: "warn", title: "بارگذاری ممکن نشد", hint: e.message })); }
+        } catch (e) { if (mine === seq) CH.clear(body).append(W.empty({ icon: "warn", title: "بارگذاری ممکن نشد", hint: e.message })); }
       }
-      function scoresTabReload() { CH.clear(body); scoresTab(); }
+      function scoresTabReload() { if (active !== "scores") return; CH.clear(body); scoresTab(); }
       async function versionsTab() {
+        const mine = seq;
         body.append(W.skeleton(3));
         try {
           const v = await CH.api("/admin/configs/" + r.id + "/versions"), list = Array.isArray(v) ? v : v.items || [];
+          if (mine !== seq) return;
           CH.clear(body).append(list.length ? h("ul", { class: "plain-list" }, list.map(x => h("li", { class: "row-between" },
             h("div", null, h("b", null, fmt.dt(x.created_at)), h("span", { class: "muted mono-sm" }, " " + fmt.short(x.version_hash, 12))),
             W.btn("دانلود", { icon: "download", size: "sm", onClick: async () => { try { const resp = await CH.api("/admin/configs/" + r.id + "/versions/" + x.id + "/download", { raw: true }); CH.download(await resp.blob(), "confighunter-" + r.id.slice(0, 8) + "-" + x.id.slice(0, 8) + ".txt"); CH.ui.ok("نسخه دانلود شد"); } catch (e) { CH.ui.err(e); } } })))) :
             W.empty({ icon: "layers", title: "نسخه‌ای ثبت نشده" }));
-        } catch (e) { CH.clear(body).append(W.empty({ icon: "warn", title: "بارگذاری ممکن نشد", hint: e.message })); }
+        } catch (e) { if (mine === seq) CH.clear(body).append(W.empty({ icon: "warn", title: "بارگذاری ممکن نشد", hint: e.message })); }
       }
     }
 
     function importDrawer() {
       let preview = null, snap = "";
-      const text = h("textarea", { class: "textarea", rows: 9, dir: "ltr", spellcheck: "false", placeholder: "vless://…\nvmess://…\nیا متن Subscription" });
+      const urlWarn = h("div"), text = h("textarea", { class: "textarea", rows: 9, dir: "ltr", spellcheck: "false", placeholder: "vless://…\nvmess://…\nیا محتوای Subscription", oninput: () => checkUrls() });
       const report = h("div"), importBtn = W.btn("تأیید ورود خصوصی", { kind: "primary", icon: "check", disabled: true });
       const previewBtn = W.btn("بررسی و پیش‌نمایش", { icon: "search", onClick: () => W.busy(previewBtn, async () => {
         try {
@@ -176,9 +205,19 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
         } catch (e) { preview = null; importBtn.disabled = true; CH.ui.err(e); } }) });
       importBtn.onclick = () => W.busy(importBtn, async () => {
         if (!preview || snap !== text.value) { CH.ui.toast("متن پس از پیش‌نمایش تغییر کرده؛ دوباره بررسی کنید.", "warn"); importBtn.disabled = true; return; }
-        try { const r = await CH.api("/admin/configs/import", { method: "POST", body: JSON.stringify({ content: text.value }) }); CH.ui.ok(fmt.int(r.imported != null ? r.imported : r.accepted) + " کانفیگ به‌صورت خصوصی ثبت شد"); d.close(); load(); } catch (e) { CH.ui.err(e); } });
+        try { const r = await CH.api("/admin/configs/import", { method: "POST", body: JSON.stringify({ content: text.value }) }); const n = r.imported != null ? r.imported : r.accepted; CH.ui.ok(fmt.int(n) + " کانفیگ به‌صورت خصوصی ثبت شد"); d.close(); await load();
+          if (await CH.ui.confirm({ title: "شروع تست؟", body: "کانفیگ‌های جدید هنوز تست نشده‌اند. تست سریع TCP همین حالا در صف قرار بگیرد؟ (کانفیگی اجرا نمی‌شود؛ فقط اتصال TCP به سرور سنجیده می‌شود.)", ok: "شروع تست", cancel: "بعداً" })) { await CH.runPending(); await load(); } } catch (e) { CH.ui.err(e); } });
+      function checkUrls() {
+        const lines = text.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+        CH.clear(urlWarn);
+        if (lines.length && lines.every(x => /^https?:\/\//i.test(x))) {
+          urlWarn.append(h("div", { class: "note note-warn" }, CH.icon("warn", 16), h("div", null, h("b", null, "این‌ها لینک هستند، نه متن کانفیگ."),
+            h("p", null, "لینک Subscription باید به‌عنوان «منبع» اضافه شود تا سامانه خودش آن را دریافت و کانفیگ‌ها را استخراج کند."),
+            W.btn("افزودن این لینک‌ها به‌عنوان منبع", { icon: "globe", kind: "primary", size: "sm", onClick: () => { const t = text.value; d.close(); CH.nav("sources", { batch: t }); } }))));
+        }
+      }
       const d = CH.ui.drawer({ title: "ورود کانفیگ یا Subscription", subtitle: "ابتدا فقط تحلیل می‌شود؛ تا تأیید نهایی چیزی ذخیره نمی‌شود", wide: true,
-        content: h("div", { class: "form-stack" }, W.field("متن Subscription یا کانفیگ‌ها", text), h("div", { class: "btn-row" }, previewBtn, importBtn), report) });
+        content: h("div", { class: "form-stack" }, W.field("متن کانفیگ‌ها یا محتوای Subscription", text, "هر کانفیگ در یک خط (vless:// ، vmess:// ، trojan:// ، ss://) یا کل محتوای Subscription. اگر فقط لینک Subscription داری، آن را از «منابع» اضافه کن."), urlWarn, h("div", { class: "btn-row" }, previewBtn, importBtn), report) });
     }
     function exportCsv() {
       const cols = [{ label: "id", csv: r => r.id }, { label: "name", csv: r => r.display_name }, { label: "protocol", csv: r => r.protocol }, { label: "status", csv: r => r.status },
@@ -191,7 +230,7 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
     el.append(h("div", { class: "view-stack" },
       h("div", { class: "view-head" }, h("div", null, h("h2", null, "کانفیگ‌ها"), h("p", { class: "muted" }, "ورود، نسخه‌بندی، تست و امتیاز کانفیگ‌ها — محتوای کانفیگ هرگز نمایش داده نمی‌شود")),
         h("div", { class: "view-actions" }, W.badge("اجرای کانفیگ غیرفعال", "neutral"), W.btn("CSV فهرست", { icon: "download", onClick: exportCsv }), W.btn("ورود کانفیگ", { icon: "plus", kind: "primary", onClick: importDrawer }))),
-      h("div", { class: "toolbar" }, search, protocolSel, statusSel, visSel, W.btn("", { icon: "refresh", kind: "ghost", title: "بارگذاری دوباره", onClick: load })),
+      banner, h("div", { class: "toolbar" }, search, protocolSel, statusSel, visSel, W.btn("", { icon: "refresh", kind: "ghost", title: "بارگذاری دوباره", onClick: load }), testAll),
       bulk, W.card({ body: table.el }), pager));
     this.search = search.querySelector("input");
     this.refresh = async () => {

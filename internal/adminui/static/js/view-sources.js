@@ -87,16 +87,26 @@ CH.register({ id: "sources", title: "منابع", icon: "globe", group: "فضا�
       const url = W.input({ type: "url", required: true, placeholder: "https://…", dir: "ltr" });
       const name = W.input({ placeholder: "اختیاری", maxlength: 120 });
       const submit = W.btn("افزودن منبع", { kind: "primary", icon: "plus" });
+      const now = h("input", { type: "checkbox", checked: true });
       const form = h("form", { class: "form-stack", onsubmit: async e => { e.preventDefault(); await W.busy(submit, async () => {
-        try { await CH.api("/admin/sources", { method: "POST", body: JSON.stringify({ type: type.value, url: url.value.trim(), name: name.value.trim() }) }); CH.ui.ok("منبع ثبت شد؛ برای شروع «دریافت اکنون» را بزنید"); d.close(); load(); } catch (err) { CH.ui.err(err); } }); } },
-        W.field("نوع منبع", type), W.field("نشانی", url, "فقط نشانی‌های عمومی HTTPS با پورت ۴۴۳ پذیرفته می‌شوند."), W.field("نام نمایشی", name), submit);
+        try {
+          const created = await CH.api("/admin/sources", { method: "POST", body: JSON.stringify({ type: type.value, url: url.value.trim(), name: name.value.trim() }) });
+          const sid = created.source && created.source.id;
+          if (created.created === false) CH.ui.toast("این منبع از قبل ثبت شده بود.", "info");
+          if (sid && now.checked && COLLECTABLE.has(type.value)) { await CH.api("/admin/sources/" + sid + "/refresh", { method: "POST" }); CH.ui.ok("منبع ثبت شد و دریافت آن در صف قرار گرفت"); }
+          else CH.ui.ok("منبع ثبت شد؛ برای شروع «دریافت اکنون» را بزنید");
+          d.close(); load();
+        } catch (err) { CH.ui.err(err); } }); } },
+        W.field("نوع منبع", type), W.field("نشانی", url, "لینک Subscription یا صفحه‌ی حاوی کانفیگ. فقط نشانی‌های عمومی HTTPS با پورت ۴۴۳ پذیرفته می‌شوند."), W.field("نام نمایشی", name),
+        h("label", { class: "check" }, now, h("span", null, "همین حالا دریافت شود (نیازمند اجرای سرویس worker)")), submit);
       const d = CH.ui.drawer({ title: "افزودن منبع", subtitle: "منبع جدید تا اولین دریافت موفق «در انتظار» می‌ماند", content: form });
       url.focus();
     }
-    function batchDrawer() {
+    function batchDrawer(prefill) {
       let preview = null, snap = "";
       const type = W.select([["web", "وب"], ["github", "GitHub"]], "web");
-      const text = h("textarea", { class: "textarea", rows: 8, dir: "ltr", spellcheck: "false", placeholder: "https://example.org/sub.txt\nhttps://github.com/user/repo" });
+      const text = h("textarea", { class: "textarea", rows: 8, dir: "ltr", spellcheck: "false", placeholder: "https://example.org/sub.txt\nhttps://github.com/user/repo" }, prefill || "");
+      const fetchNow = h("input", { type: "checkbox", checked: true });
       const report = h("div"), importBtn = W.btn("تأیید و ثبت منابع", { kind: "primary", icon: "check", disabled: true });
       const previewBtn = W.btn("پیش‌نمایش", { icon: "search", onClick: () => W.busy(previewBtn, async () => {
         try {
@@ -108,22 +118,26 @@ CH.register({ id: "sources", title: "منابع", icon: "globe", group: "فضا�
         } catch (e) { preview = null; importBtn.disabled = true; CH.ui.err(e); } }) });
       importBtn.onclick = () => W.busy(importBtn, async () => {
         if (!preview || snap !== type.value + "\n" + text.value) { CH.ui.toast("متن پس از پیش‌نمایش تغییر کرده؛ دوباره پیش‌نمایش بگیرید.", "warn"); importBtn.disabled = true; return; }
-        try { const r = await CH.api("/admin/sources/import", { method: "POST", body: JSON.stringify({ type: type.value, content: text.value }) }); CH.ui.ok(fmt.int(r.accepted) + " منبع ثبت شد"); d.close(); load(); } catch (e) { CH.ui.err(e); } });
+        try { const r = await CH.api("/admin/sources/import", { method: "POST", body: JSON.stringify({ type: type.value, content: text.value }) }); CH.ui.ok(fmt.int(r.accepted) + " منبع ثبت شد");
+          if (fetchNow.checked) { const ids = (r.sources || []).filter(x => COLLECTABLE.has(x.type)).map(x => x.id); let n = 0; for (const id of ids.slice(0, 100)) { try { await CH.api("/admin/sources/" + id + "/refresh", { method: "POST" }); n++; } catch { /* reported below */ } } if (n) CH.ui.ok("دریافت " + fmt.int(n) + " منبع در صف قرار گرفت"); }
+          d.close(); load(); } catch (e) { CH.ui.err(e); } });
       const d = CH.ui.drawer({ title: "ورود گروهی منابع", subtitle: "هر نشانی در یک خط؛ قبل از ذخیره، گزارش پیش‌نمایش را ببینید", wide: true,
-        content: h("div", { class: "form-stack" }, W.field("نوع منبع", type), W.field("نشانی‌ها", text), h("div", { class: "btn-row" }, previewBtn, importBtn), report) });
+        content: h("div", { class: "form-stack" }, W.field("نوع منبع", type), W.field("نشانی‌ها", text), h("label", { class: "check" }, fetchNow, h("span", null, "بعد از ثبت، دریافت همه همین حالا شروع شود")), h("div", { class: "btn-row" }, previewBtn, importBtn), report) });
+      if (prefill) setTimeout(() => previewBtn.click(), 50);
     }
 
     const search = W.search("جست‌وجو در منبع‌ها…", v => { S.q = v; draw(); });
     const typeSel = W.select([["", "همه‌ی انواع"], ["web", "وب"], ["github", "GitHub"], ["telegram", "تلگرام"], ["manual", "دستی"]], "", { "aria-label": "نوع منبع", onchange: e => { S.type = e.target.value; S.offset = 0; load(); } });
     el.append(h("div", { class: "view-stack" },
       h("div", { class: "view-head" }, h("div", null, h("h2", null, "منابع"), h("p", { class: "muted" }, "مدیریت منابع کشف کانفیگ و سلامت دریافت آن‌ها")),
-        h("div", { class: "view-actions" }, W.btn("ورود گروهی", { icon: "layers", onClick: batchDrawer }), W.btn("افزودن منبع", { icon: "plus", kind: "primary", onClick: addDrawer }))),
+        h("div", { class: "view-actions" }, W.btn("ورود گروهی", { icon: "layers", onClick: () => batchDrawer() }), W.btn("افزودن منبع", { icon: "plus", kind: "primary", onClick: addDrawer }))),
       chips, h("div", { class: "toolbar" }, search, typeSel, W.btn("", { icon: "refresh", kind: "ghost", title: "بارگذاری دوباره", onClick: load })),
       W.card({ body: table.el }), pager));
     this.search = search.querySelector("input");
     this.refresh = async () => {
       const p = CH.takeParams("sources");
       if (p.add) setTimeout(addDrawer, 0);
+      if (p.batch) setTimeout(() => batchDrawer(p.batch), 0);
       await load();
     };
   } });

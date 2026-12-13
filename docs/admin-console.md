@@ -32,6 +32,20 @@ All require an admin session and return no secrets.
 - `GET /admin/configs/insights?ids=` per-region scores and counters for up to 100 configs.
 - `GET /admin/scoring/{sources,configs}` rows now include display fields (name, url, protocol) and accept `ids=`.
 
+## Testing configs from the console
+
+Importing configs only stores them. To measure them:
+
+1. Make sure the `worker` service is running (`docker compose ps`); it executes queued tests.
+2. Open **Configs** and press **شروع تست N کانفیگ تست‌نشده** (or the play button on a row, or select rows and use the bulk bar). `POST /admin/benchmarks/run-pending` queues a quick TCP-connect test for every config that has no finished external measurement and no waiting job (up to 500 per call).
+3. The **وضعیت تست** column shows *تست‌نشده*, *در صف تست*, *در حال تست* or *تست‌شده*, and the page refreshes itself while tests are pending. The overview warns when jobs sit in the queue and nothing finishes (worker probably down).
+
+A subscription **link** is not config text. Add it under **Sources** (the console detects URLs pasted into the config import and offers to add them as sources); the worker then downloads and parses it.
+
+## Database privileges
+
+The runtime role `confighunter_app` is deliberately restricted. Migration `000019` lets it read `audit_logs` (it still cannot update or delete audit rows) and delete retired score history. Integration tests run the console endpoints and the scheduler as `confighunter_app` so a missing GRANT fails CI instead of production.
+
 ## Testing
 
 `internal/adminui` tests check CSP compatibility and that every referenced asset is served. `internal/api` integration tests run the endpoints against PostgreSQL. A manual browser run (jsdom or any browser) against a seeded database is recommended after UI changes.

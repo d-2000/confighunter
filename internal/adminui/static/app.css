@@ -182,7 +182,12 @@ h1,h2,h3,h4,p{margin:0}
 .th-sort:hover{color:var(--text)}
 .sort-ind{inline-size:8px;block-size:12px;display:inline-block;opacity:.35;background:linear-gradient(currentColor,currentColor) center/2px 100% no-repeat}
 [aria-sort="ascending"] .sort-ind,[aria-sort="descending"] .sort-ind{opacity:1;color:var(--primary)}
-.col-num{text-align:end;white-space:nowrap}.col-check{inline-size:34px}.col-act{inline-size:56px;text-align:end;white-space:nowrap}
+.col-num{text-align:end;white-space:nowrap}.col-check{inline-size:34px}.col-act{inline-size:96px;text-align:end;white-space:nowrap}
+.row-actions{display:inline-flex;gap:2px;align-items:center}
+.row-actions .icon-btn:first-child{color:var(--primary)}
+.test-done{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
+.check{display:flex;gap:10px;align-items:center;cursor:pointer}.check input{inline-size:16px;block-size:16px;accent-color:var(--primary)}
+.note p{margin:4px 0 8px}
 .cell-main{display:grid;min-inline-size:0;max-inline-size:340px}.cell-main b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cell-main span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .with-chip{display:inline-flex;gap:8px;align-items:center}
 .meter{display:inline-flex;align-items:center;gap:9px;min-inline-size:118px}

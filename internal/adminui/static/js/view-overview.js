@@ -16,8 +16,10 @@ function insights(o) {
   if (!s.total) out.push({ tone: "info", icon: "globe", title: "هنوز منبعی ثبت نشده", text: "برای شروع، یک منبع (وب یا GitHub) اضافه کنید یا چند منبع را گروهی وارد کنید.", action: ["افزودن منبع", () => CH.nav("sources", { add: 1 })] });
   else if (!(s.by_status.active || 0)) out.push({ tone: "warn", icon: "play", title: "هیچ منبع فعالی وجود ندارد", text: "منبع‌ها تا اولین دریافت موفق «در انتظار» می‌مانند. یک بار دستی «دریافت اکنون» بزنید؛ بعد از آن زمان‌بند خودش ادامه می‌دهد.", action: ["رفتن به منابع", () => CH.nav("sources")] });
   if (!c.total && s.total) out.push({ tone: "info", icon: "layers", title: "کانفیگی ثبت نشده", text: "هنوز کانفیگی از منابع دریافت نشده است. وضعیت صف کارها را بررسی کنید.", action: ["صف کارها", () => CH.nav("jobs")] });
+  if (CH.queueStalled(o)) out.push({ tone: "warn", icon: "warn", title: "کارهای صف پردازش نمی‌شوند", text: fmt.int(j.by_status.queued) + " کار بیش از ۳ دقیقه در صف مانده و کار تازه‌ای تمام نشده است. سرویس worker باید در حال اجرا باشد (docker compose ps و docker compose logs worker).", action: ["صف کارها", () => CH.nav("jobs", { status: "queued" })] });
+  if (b.untested_configs > 0) out.push({ tone: "info", icon: "wifi", title: fmt.int(b.untested_configs) + " کانفیگ هنوز تست نشده", text: "با یک کلیک برای همه‌ی آن‌ها تست سریع TCP در صف قرار می‌گیرد. نتیجه‌ها در صفحه‌ی کانفیگ‌ها و امتیازها دیده می‌شود.", action: ["شروع تست", () => CH.runPending()] });
   if (j.failed_24h > 0) out.push({ tone: "warn", icon: "warn", title: fmt.int(j.failed_24h) + " کار در ۲۴ ساعت گذشته ناموفق بوده", text: "کد خطای هر کار در صف کارها دیده می‌شود.", action: ["مشاهده کارهای ناموفق", () => CH.nav("jobs", { status: "failed" })] });
-  if (c.total && !b.tcp_results_24h) out.push({ tone: "info", icon: "bolt", title: "در ۲۴ ساعت گذشته تستی انجام نشده", text: "زمان‌بند را با SCHEDULER_ENABLED=true روی worker روشن کنید یا از صفحه‌ی کانفیگ‌ها تست دستی بگیرید.", action: ["کانفیگ‌ها", () => CH.nav("configs")] });
+  if (c.total && !b.tcp_results_24h && !b.untested_configs) out.push({ tone: "info", icon: "bolt", title: "در ۲۴ ساعت گذشته تستی انجام نشده", text: "زمان‌بند را با SCHEDULER_ENABLED=true روی worker روشن کنید یا از صفحه‌ی کانفیگ‌ها تست دستی بگیرید.", action: ["کانفیگ‌ها", () => CH.nav("configs")] });
   if (c.total && !o.scheduler.last_activity_at) out.push({ tone: "neutral", icon: "clock", title: "فعالیتی از زمان‌بند ثبت نشده", text: "اگر زمان‌بند خاموش است، دریافت منابع و تست کانفیگ‌ها فقط دستی انجام می‌شود." });
   if (b.tcp_success_rate_24h != null && b.tcp_success_rate_24h < 30 && b.tcp_results_24h >= 10) out.push({ tone: "warn", icon: "wifi", title: "نرخ موفقیت TCP پایین است (" + fmt.pct(b.tcp_success_rate_24h) + ")", text: "ممکن است اتصال از شبکه‌ی سرور فیلتر شود. برای نتیجه‌ی معتبر ایران از یک پروب داخل کشور استفاده کنید.", action: ["پروب‌ها", () => CH.nav("probes")] });
   if (b.tcp_results_24h && !sc) out.push({ tone: "info", icon: "chart", title: "امتیازی محاسبه نشده", text: "هر کانفیگ حداقل به ۳ نتیجه‌ی تست نیاز دارد. بعد از چند دور تست، امتیازها را بازمحاسبه کنید.", action: ["بازمحاسبه", CH.recalc] });
@@ -26,6 +28,22 @@ function insights(o) {
   if (!out.length) out.push({ tone: "ok", icon: "check", title: "همه‌چیز عادی است", text: "هشدار فعالی وجود ندارد." });
   return out;
 }
+CH.runPending = async (limit = 200) => {
+  try {
+    const r = await CH.api("/admin/benchmarks/run-pending", { method: "POST", body: JSON.stringify({ limit }) });
+    if (!r.queued) CH.ui.toast(r.considered ? "این تست‌ها از قبل در صف هستند." : "کانفیگ تست‌نشده‌ای باقی نمانده است.", "info");
+    else CH.ui.ok(fmt.int(r.queued) + " تست در صف قرار گرفت" + (r.remaining_untested > 0 ? " · " + fmt.int(r.remaining_untested) + " کانفیگ دیگر باقی است؛ دوباره بزنید" : ""));
+    CH.refreshCurrent && CH.refreshCurrent();
+    return r;
+  } catch (e) { CH.ui.err(e); }
+};
+/* Jobs are waiting but nothing has finished for a while: the worker is probably not running. */
+CH.queueStalled = o => {
+  const j = o.jobs, queued = (j.by_status && j.by_status.queued) || 0;
+  if (!queued || !j.oldest_queued_at) return false;
+  const age = Date.now() - new Date(j.oldest_queued_at).getTime(), idle = j.last_completed_at ? Date.now() - new Date(j.last_completed_at).getTime() : Infinity;
+  return age > 3 * 60 * 1000 && idle > 3 * 60 * 1000;
+};
 CH.recalc = async () => {
   if (!await CH.ui.confirm({ title: "بازمحاسبه‌ی امتیازها", body: "امتیاز همه‌ی منابع و کانفیگ‌ها با داده‌های فعلی دوباره محاسبه می‌شود. این کار فقط خواندن و نوشتن امتیاز است و چیزی اجرا نمی‌کند.", ok: "بازمحاسبه" })) return;
   try { await CH.api("/admin/scoring/recalculate", { method: "POST", body: null }); CH.ui.ok("امتیازها بازمحاسبه شدند"); CH.refreshCurrent && CH.refreshCurrent(); } catch (e) { CH.ui.err(e); }

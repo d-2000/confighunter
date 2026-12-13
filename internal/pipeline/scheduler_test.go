@@ -3,9 +3,11 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -215,6 +217,10 @@ func TestSchedulerQueuesBenchmarksForUnmeasuredAndStaleConfigsOnly(t *testing.T)
 	if _, _, ok, err := EnqueueTCPBenchmark(ctx, db, active, "quick", "test"); err != nil || !ok {
 		t.Fatalf("seed active benchmark: ok=%v err=%v", ok, err)
 	}
+	// This database is reused by integration tests; count only this test's audit rows.
+	if _, err := db.Exec(ctx, `DELETE FROM audit_logs WHERE actor='scheduler' AND action='benchmark.requested'`); err != nil {
+		t.Fatal(err)
+	}
 
 	s := newTestScheduler(t, db, nil)
 	report, err := s.Tick(ctx)
@@ -361,5 +367,42 @@ func TestEnqueueTCPBenchmarkIsIdempotentAndSkipsBlockedConfigs(t *testing.T) {
 	}
 	if _, _, _, err := EnqueueTCPBenchmark(ctx, db, id, "turbo", "tester"); err == nil {
 		t.Fatal("an unknown profile must be rejected")
+	}
+}
+
+func TestSchedulerWorksWithRuntimeRolePrivileges(t *testing.T) {
+	admin := integrationDB(t)
+	ctx := context.Background()
+	past := time.Now().UTC().Add(-time.Minute)
+	insertSource(t, admin, "https://example.org/role-due.txt", "active", &past, 0)
+	configID := insertConfig(t, admin, "role-config", "candidate", time.Now().UTC())
+	linkConfigToSource(t, admin, configID, time.Now().UTC())
+
+	cfg, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
+		_, err := c.Exec(ctx, "SET ROLE confighunter_app")
+		return err
+	}
+	rt, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+
+	dc := DefaultSchedulerConfig()
+	dc.ScoringInterval, dc.PruneInterval = time.Minute, time.Hour
+	s, err := NewScheduler(rt, nil, dc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, err := s.Tick(ctx)
+	if err != nil {
+		t.Fatalf("a full scheduler tick must work with the restricted runtime role: %v", err)
+	}
+	if report.SourcesQueued != 1 || report.BenchmarksQueued != 1 || !report.Rescored {
+		t.Fatalf("unexpected tick report: %+v", report)
 	}
 }

@@ -12,6 +12,7 @@ CH.nav = (id, p) => {
   const target = "#/" + id;
   if (location.hash === target) route(); else location.hash = target;
 };
+CH.currentView = () => current;
 CH.refreshCurrent = () => { const v = CH.views[current]; if (v && v.refresh) return v.refresh(); };
 
 function route() {

@@ -21,10 +21,10 @@ func TestSchedulerEnabledIsStrict(t *testing.T) {
 
 func TestSchedulerConfigFromEnvAppliesOverridesAndValidates(t *testing.T) {
 	env := map[string]string{
-		"SCHEDULER_INTERVAL":                "2m",
-		"SCHEDULER_MAX_SOURCES_PER_TICK":    "7",
-		"SCHEDULER_SCORING_INTERVAL":        "0s",
-		"SCORE_HISTORY_RETENTION":           "720h",
+		"SCHEDULER_INTERVAL":             "2m",
+		"SCHEDULER_MAX_SOURCES_PER_TICK": "7",
+		"SCHEDULER_SCORING_INTERVAL":     "0s",
+		"SCORE_HISTORY_RETENTION":        "720h",
 	}
 	cfg, err := schedulerConfigFromEnv(func(k string) string { return env[k] })
 	if err != nil {
@@ -36,9 +36,9 @@ func TestSchedulerConfigFromEnvAppliesOverridesAndValidates(t *testing.T) {
 	}
 
 	for name, value := range map[string]string{
-		"SCHEDULER_INTERVAL":               "soon",
-		"SCHEDULER_MAX_SOURCES_PER_TICK":   "many",
-		"SCHEDULER_MAX_SOURCE_FAILURES":    "0",
+		"SCHEDULER_INTERVAL":             "soon",
+		"SCHEDULER_MAX_SOURCES_PER_TICK": "many",
+		"SCHEDULER_MAX_SOURCE_FAILURES":  "0",
 	} {
 		bad := map[string]string{name: value}
 		if _, err := schedulerConfigFromEnv(func(k string) string { return bad[k] }); err == nil {

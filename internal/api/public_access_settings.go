@@ -118,7 +118,7 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 		disableCancel()
 		h.recordFailedChange(session.Username, *in.Enabled, "ingress_change_failed")
 		if *in.Enabled {
-			writeAuthError(w, http.StatusConflict, "public access was not enabled; check the IP TLS certificate and ingress service")
+			writeAuthError(w, http.StatusConflict, "public access was not enabled; check the domain TLS certificate and ingress service")
 		} else {
 			writeAuthError(w, http.StatusServiceUnavailable, "public access could not be confirmed closed; the proxy will fail closed")
 		}
@@ -168,7 +168,8 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled": *in.Enabled, "effective_enabled": *in.Enabled,
-		"controller_available": true, "public_ip": h.PublicIP,
+		"controller_available": true, "public_host": h.PublicHost, "https_port": h.HTTPSPort,
+		"certificate_path": h.CertificatePath, "key_path": h.KeyPath,
 	})
 }
 

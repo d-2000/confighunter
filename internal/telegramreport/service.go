@@ -150,8 +150,8 @@ func (s *Service) markFailed(ctx context.Context, date, code string) {
 func (s *Service) send(ctx context.Context, message string) error {
 	endpoint := "https://api.telegram.org/bot" + s.token + "/sendMessage"
 	form := url.Values{
-		"chat_id": {s.chatID},
-		"text":    {message},
+		"chat_id":                  {s.chatID},
+		"text":                     {message},
 		"disable_web_page_preview": {"true"},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewBufferString(form.Encode()))

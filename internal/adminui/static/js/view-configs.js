@@ -17,7 +17,7 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
       const x = S.ins[r.id] || {};
       if (x.benchmark_state === "running") return W.badge("در حال تست", "info");
       if (x.benchmark_state === "queued") return W.badge("در صف تست", "info");
-      if (x.last_measured_at) return h("span", { class: "test-done", title: fmt.dt(x.last_measured_at) }, W.badge("تست‌شده", "ok"), h("span", { class: "muted" }, fmt.rel(x.last_measured_at)));
+      if (x.last_measured_at) return h("span", { class: "test-done", title: fmt.dt(x.last_measured_at) }, W.badge("TCP بررسی‌شده", "ok"), h("span", { class: "muted" }, fmt.rel(x.last_measured_at)));
       return W.badge("تست‌نشده", "warn");
     };
     const pager = h("div"), bulk = h("div", { class: "bulkbar", hidden: true });
@@ -36,7 +36,7 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
         { key: "lat", label: "تأخیر", cls: "col-num", sort: r => lat(bestRegion(S.ins[r.id])), render: r => fmt.ms(lat(bestRegion(S.ins[r.id]))) },
         { key: "rel", label: "پایداری", cls: "col-num", sort: r => { const g = bestRegion(S.ins[r.id]); return g && g.components && g.components.reliability_pct; }, render: r => { const g = bestRegion(S.ins[r.id]); return g && g.components && g.components.reliability_pct != null ? fmt.pct(g.components.reliability_pct) : "—"; } },
         { key: "src", label: "منبع", cls: "col-num", sort: r => (S.ins[r.id] || {}).source_count, render: r => fmt.int((S.ins[r.id] || {}).source_count) },
-        { key: "meas", label: "وضعیت تست", sort: r => { const x = S.ins[r.id] || {}; return x.benchmark_state ? "0" + x.benchmark_state : x.last_measured_at ? "2" + x.last_measured_at : "1"; }, render: testBadge },
+        { key: "meas", label: "وضعیت تست TCP", sort: r => { const x = S.ins[r.id] || {}; return x.benchmark_state ? "0" + x.benchmark_state : x.last_measured_at ? "2" + x.last_measured_at : "1"; }, render: testBadge },
         { key: "vis", label: "نمایش", render: r => h("span", { class: "muted" }, fmt.label("visibility", r.visibility)) },
         { key: "act", label: "", cls: "col-act", render: r => h("span", { class: "row-actions" }, W.iconBtn("play", "اجرای تست TCP برای این کانفیگ", async () => { await runBench(r.id, "quick"); load(); }), W.iconBtn("copy", "کپی URI آخرین نسخه", () => copyLatest(r.id)), h("button", { class: "icon-btn", "aria-label": "عملیات", onclick: e => rowMenu(e.currentTarget, r) }, CH.icon("more"))) }
       ],
@@ -143,7 +143,7 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
       const d = CH.ui.drawer({ title: label(r), subtitle: r.id, wide: true, content: h("div", { class: "stack-gap" }, tabsHost, body) });
       let seq = 0, active = tab; // a slow tab must never overwrite the tab the user switched to
       const show = t => { active = t; seq++; CH.clear(body); ({ info: infoTab, scores: scoresTab, versions: versionsTab })[t](); };
-      CH.clear(tabsHost).append(W.tabs([["info", "اطلاعات"], ["scores", "امتیاز و تست"], ["versions", "نسخه‌ها"]], tab, show));
+      CH.clear(tabsHost).append(W.tabs([["info", "اطلاعات"], ["scores", "امتیاز و تست TCP"], ["versions", "نسخه‌ها"]], tab, show));
       show(tab);
 
       function infoTab() {
@@ -172,21 +172,20 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
           const regions = (ins.items[r.id] || {}).regions || [];
           const profile = W.select([["quick", "Quick"], ["standard", "Standard"], ["deep", "Deep"]], "quick", { "aria-label": "پروفایل تست" });
           const tcp = W.btn("اجرای تست TCP", { icon: "wifi", kind: "primary", onClick: () => W.busy(tcp, async () => { await runBench(r.id, profile.value); scoresTabReload(); }) });
-          const iso = W.btn("Benchmark ایزوله", { icon: "shield", onClick: () => W.busy(iso, async () => { if (!await CH.ui.confirm({ title: "تأیید Benchmark ایزوله", body: "درخواست اجرای ایزوله برای همین کانفیگ ثبت شود؟ اجرای واقعی فقط در صورت فعال بودن کنترل‌های Runner و Egress انجام می‌شود.", ok: "تأیید درخواست" })) return; try { const q = await CH.api("/admin/configs/" + r.id + "/benchmark-isolated", { method: "POST" }); CH.ui.ok("درخواست ثبت شد: " + q.status); scoresTabReload(); } catch (e) { CH.ui.err(e); } }) });
-          const runTable = W.table({ rowKey: "id", columns: [
+                    const runTable = W.table({ rowKey: "id", columns: [
             { key: "t", label: "زمان", render: x => fmt.dt(x.started_at || x.finished_at) === "—" ? "در صف" : fmt.dt(x.started_at || x.finished_at) },
             { key: "p", label: "پروفایل", render: x => x.profile }, { key: "rg", label: "منطقه", render: x => x.region },
             { key: "s", label: "وضعیت", render: x => W.status("run", x.status) },
             { key: "l", label: "تأخیر", cls: "col-num", render: x => fmt.ms(x.latency_ms) }, { key: "j", label: "نوسان", cls: "col-num", render: x => fmt.ms(x.jitter_ms) },
             { key: "o", label: "موفق/نمونه", cls: "col-num", render: x => x.sample_count != null ? fmt.int(x.success_count) + "/" + fmt.int(x.sample_count) : "—" },
             { key: "e", label: "خطا", render: x => (x.error_code || x.run_error_code) ? W.mono(x.error_code || x.run_error_code) : "—" }],
-            rows: runs.items, empty: W.empty({ icon: "wifi", title: "هنوز نتیجه‌ای ثبت نشده", hint: "یک تست TCP اجرا کنید." }) });
+            rows: runs.items, empty: W.empty({ icon: "wifi", title: "هنوز نتیجه‌ای از تست TCP ثبت نشده", hint: "برای سنجش دسترسی شبکه، یک تست TCP اجرا کنید." }) });
           CH.clear(body).append(h("div", { class: "stack-gap" },
-            h("div", { class: "toolbar" }, W.field("پروفایل", profile), tcp, iso),
+            h("div", { class: "toolbar" }, W.field("پروفایل", profile), tcp),
             regions.length ? h("div", { class: "grid-2" }, regions.map(g => W.card({ title: "منطقه: " + g.region, subtitle: fmt.label("score", g.status) + " · " + fmt.int(g.observations) + " مشاهده",
-              body: h("div", { class: "stack-gap" }, W.score(g.score, g.confidence), W.componentBars(g.components, COMP), g.components && g.components.median_latency_ms != null && g.components.latency_available ? h("p", { class: "muted" }, "میانه‌ی تأخیر: " + fmt.ms(g.components.median_latency_ms)) : null) }))) : W.empty({ icon: "chart", title: "هنوز امتیازی محاسبه نشده", hint: "هر کانفیگ دست‌کم به ۳ نتیجه‌ی تست نیاز دارد." }),
-            h("p", { class: "note" }, CH.icon("info", 16), "امتیاز فعلی فقط بر اساس اتصال TCP است و نشان نمی‌دهد پروکسی واقعاً کار می‌کند."),
-            W.card({ title: "سابقه‌ی تست‌ها", body: runTable.el })));
+              body: h("div", { class: "stack-gap" }, W.score(g.score, g.confidence), W.componentBars(g.components, COMP), g.components && g.components.median_latency_ms != null && g.components.latency_available ? h("p", { class: "muted" }, "میانه‌ی تأخیر: " + fmt.ms(g.components.median_latency_ms)) : null) }))) : W.empty({ icon: "chart", title: "هنوز امتیاز اتصال TCP محاسبه نشده", hint: "هر کانفیگ دست‌کم به ۳ نتیجه‌ی تست TCP نیاز دارد." }),
+            h("p", { class: "note" }, CH.icon("info", 16), "این امتیاز فقط کیفیت برقراری اتصال TCP را نشان می‌دهد؛ عملکرد واقعی پروکسی یا عبور ترافیک از تونل را تأیید نمی‌کند."),
+            W.card({ title: "سابقه‌ی تست TCP", body: runTable.el })));
         } catch (e) { if (mine === seq) CH.clear(body).append(W.empty({ icon: "warn", title: "بارگذاری ممکن نشد", hint: e.message })); }
       }
       function scoresTabReload() { if (active !== "scores") return; CH.clear(body); scoresTab(); }

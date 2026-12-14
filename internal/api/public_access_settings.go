@@ -13,7 +13,10 @@ import (
 type PublicAccessSettingsHandler struct {
 	DB         *pgxpool.Pool
 	Controller ingress.Controller
-	PublicIP   string
+	PublicHost string
+	HTTPSPort string
+	CertificatePath string
+	KeyPath string
 	Lease      *atomic.Bool
 }
 
@@ -40,7 +43,8 @@ func (h PublicAccessSettingsHandler) get(w http.ResponseWriter, r *http.Request)
 	result := map[string]any{
 		"enabled": requested, "effective_enabled": false,
 		"controller_available": false, "certificate_ready": false,
-		"public_ip": h.PublicIP,
+		"public_host": h.PublicHost, "https_port": h.HTTPSPort,
+		"certificate_path": h.CertificatePath, "key_path": h.KeyPath,
 	}
 	if h.Controller != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -143,7 +147,7 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 		action = "public_access.enabled"
 	}
 	if err := writeAudit(ctx, tx, session.Username, action, map[string]any{
-		"enabled": *in.Enabled, "public_ip": h.PublicIP,
+		"enabled": *in.Enabled, "public_host": h.PublicHost, "https_port": h.HTTPSPort,
 	}); err != nil {
 		if *in.Enabled {
 			_ = h.Controller.Disable(context.Background())

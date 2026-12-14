@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/d-2000/confighunter/internal/ingress"
@@ -13,6 +14,7 @@ type PublicAccessSettingsHandler struct {
 	DB         *pgxpool.Pool
 	Controller ingress.Controller
 	PublicIP   string
+	Lease      *atomic.Bool
 }
 
 type publicAccessSettingsInput struct {
@@ -85,6 +87,9 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 		writeAuthError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	if h.Lease != nil {
+		h.Lease.Store(false)
+	}
 	if h.Controller == nil {
 		h.recordFailedChange(session.Username, *in.Enabled, "ingress_controller_unavailable")
 		writeAuthError(w, http.StatusServiceUnavailable, "public ingress controller is unavailable")
@@ -153,6 +158,9 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 		writeAuthError(w, http.StatusInternalServerError, "settings update failed")
 		return
 	}
+	if h.Lease != nil {
+		h.Lease.Store(*in.Enabled)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled": *in.Enabled, "effective_enabled": *in.Enabled,
@@ -161,6 +169,9 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 }
 
 func (h PublicAccessSettingsHandler) recordFailedChange(actor string, attemptedEnabled bool, reason string) {
+	if h.Lease != nil {
+		h.Lease.Store(false)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if _, err := h.DB.Exec(ctx, "UPDATE app_settings SET public_access_enabled=FALSE, updated_at=now() WHERE singleton=TRUE"); err != nil {

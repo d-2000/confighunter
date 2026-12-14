@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -43,13 +44,14 @@ func main() {
 	defer db.Close()
 
 	var ingressController *ingress.Client
+	var ingressLease atomic.Bool
 	if endpoint := strings.TrimSpace(os.Getenv("INGRESS_CONTROL_ENDPOINT")); endpoint != "" {
 		ingressController, err = ingress.NewClient(endpoint)
 		if err != nil {
 			log.Error("configure public ingress controller", "error", err)
 			os.Exit(1)
 		}
-		go maintainIngress(ctx, ingressController, db, log)
+		go maintainIngress(ctx, ingressController, db, &ingressLease, log)
 	}
 
 	reporter, err := telegramreport.New(db, os.Getenv("TELEGRAM_BOT_TOKEN"), os.Getenv("TELEGRAM_REPORT_CHAT_ID"), log)
@@ -112,7 +114,7 @@ func main() {
 		(api.ScoringHandler{DB: db}).Register(adminMux)
 		(api.InsightsHandler{DB: db}).Register(adminMux)
 		(api.TelegramReportSettingsHandler{DB: db, DeliveryConfigured: strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")) != "" && strings.TrimSpace(os.Getenv("TELEGRAM_REPORT_CHAT_ID")) != ""}).Register(adminMux)
-		(api.PublicAccessSettingsHandler{DB: db, Controller: ingressController, PublicIP: os.Getenv("PUBLIC_ACCESS_IP")}).Register(adminMux)
+		(api.PublicAccessSettingsHandler{DB: db, Controller: ingressController, PublicIP: os.Getenv("PUBLIC_ACCESS_IP"), Lease: &ingressLease}).Register(adminMux)
 		probeHandler.RegisterAdmin(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",
@@ -157,7 +159,8 @@ func requestLog(log *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpool.Pool, log *slog.Logger) {
+func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpool.Pool, lease *atomic.Bool, log *slog.Logger) {
+	lease.Store(false)
 	for {
 		controlCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		err := controller.Disable(controlCtx)
@@ -210,19 +213,18 @@ func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpoo
 		case <-ticker.C:
 			var enabled bool
 			if err := db.QueryRow(ctx, "SELECT public_access_enabled FROM app_settings WHERE singleton=TRUE").Scan(&enabled); err != nil {
+				lease.Store(false)
 				log.Warn("read public ingress setting for heartbeat", "error", err)
 				continue
 			}
-			if enabled {
+			if !enabled {
+				lease.Store(false)
+				continue
+			}
+			if lease.Load() {
 				heartbeatCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 				if err := controller.Heartbeat(heartbeatCtx); err != nil {
 					log.Warn("public ingress heartbeat failed", "error", err)
-				}
-				cancel()
-			} else {
-				disableCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-				if err := controller.Disable(disableCtx); err != nil {
-					log.Warn("public ingress remains closed while setting is off", "error", err)
 				}
 				cancel()
 			}

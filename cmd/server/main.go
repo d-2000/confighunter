@@ -165,28 +165,26 @@ func requestLog(log *slog.Logger, next http.Handler) http.Handler {
 }
 
 func reconcilePublicIngressStartup(ctx context.Context, controller *ingress.Client, db *pgxpool.Pool) error {
-	if err := controller.Disable(ctx); err != nil {
-		return err
-	}
+	disableErr := controller.Disable(ctx)
 	var requested bool
 	if err := db.QueryRow(ctx, "SELECT public_access_enabled FROM app_settings WHERE singleton=TRUE").Scan(&requested); err != nil {
-		return err
+		return errors.Join(disableErr, err)
 	}
 	if !requested {
-		return nil
+		return disableErr
 	}
 	tx, err := db.Begin(ctx)
 	if err != nil {
-		return err
+		return errors.Join(disableErr, err)
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, "UPDATE app_settings SET public_access_enabled=FALSE, updated_at=now() WHERE singleton=TRUE"); err != nil {
-		return err
+		return errors.Join(disableErr, err)
 	}
 	if _, err := tx.Exec(ctx, "INSERT INTO audit_logs(actor, action, metadata) VALUES ('system', 'public_access.startup_closed', '{\"reason\":\"server_startup\"}'::jsonb)"); err != nil {
-		return err
+		return errors.Join(disableErr, err)
 	}
-	return tx.Commit(ctx)
+	return errors.Join(disableErr, tx.Commit(ctx))
 }
 
 func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpool.Pool, lease *atomic.Bool, log *slog.Logger) {

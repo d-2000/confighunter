@@ -21,8 +21,8 @@ The operator obtains and renews the certificate out of band (for example, using 
 1. Set `PUBLIC_ACCESS_HOST` to the exact DNS name used in the browser, for example `config.softland.top`.
 2. Set `PUBLIC_ACCESS_CERT_PATH` and `PUBLIC_ACCESS_KEY_PATH` to the exact host paths of `fullchain.pem` and `privkey.pem`. Compose mounts those two files individually, read-only, at `/run/tls/fullchain.pem` and `/run/tls/privkey.pem` inside the ingress proxy. The paths shown in Settings are the paths actually used by the deployment.
 3. Set `PUBLIC_ACCESS_HTTPS_PORT=18443` (or another free high port). Host TCP `443` remains reserved for NX/Xray inbound. The application API remains on loopback `127.0.0.1:8080`.
-5. Validate the Compose configuration, then recreate the ingress proxy during a controlled maintenance step. Do not give the application Docker socket or host-management privileges to apply port changes.
-6. Confirm the certificate is ready in Settings. Public access remains off until the administrator explicitly enables it.
+4. Validate the Compose configuration, then recreate the ingress proxy during a controlled maintenance step. Do not give the application Docker socket or host-management privileges to apply port changes.
+5. Confirm the certificate is ready in Settings. Public access remains off until the administrator explicitly enables it.
 
 The certificate private key is not stored in the repository or database. It is mounted read-only only into the isolated ingress proxy. Port `80` is not published by ConfigHunter. Public management URL format is `https://<PUBLIC_ACCESS_HOST>:<PUBLIC_ACCESS_HTTPS_PORT>/`.
 

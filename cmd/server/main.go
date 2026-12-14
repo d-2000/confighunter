@@ -51,6 +51,11 @@ func main() {
 			log.Error("configure public ingress controller", "error", err)
 			os.Exit(1)
 		}
+		startupCtx, startupCancel := context.WithTimeout(ctx, 5*time.Second)
+		if err := reconcilePublicIngressStartup(startupCtx, ingressController, db); err != nil {
+			log.Warn("public ingress startup reconciliation failed; heartbeat remains disabled", "error", err)
+		}
+		startupCancel()
 		go maintainIngress(ctx, ingressController, db, &ingressLease, log)
 	}
 
@@ -159,51 +164,38 @@ func requestLog(log *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpool.Pool, lease *atomic.Bool, log *slog.Logger) {
-	lease.Store(false)
-	for {
-		controlCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		err := controller.Disable(controlCtx)
-		cancel()
-		if err == nil {
-			var requested bool
-			if queryErr := db.QueryRow(ctx, "SELECT public_access_enabled FROM app_settings WHERE singleton=TRUE").Scan(&requested); queryErr != nil {
-				err = queryErr
-			} else if requested {
-				tx, beginErr := db.Begin(ctx)
-				if beginErr != nil {
-					err = beginErr
-				} else {
-					_, err = tx.Exec(ctx, "UPDATE app_settings SET public_access_enabled=FALSE, updated_at=now() WHERE singleton=TRUE")
-					if err == nil {
-						_, err = tx.Exec(ctx, "INSERT INTO audit_logs(actor, action, metadata) VALUES ('system', 'public_access.startup_closed', '{\"reason\":\"server_startup\"}'::jsonb)")
-					}
-					if err == nil {
-						err = tx.Commit(ctx)
-					} else {
-						_ = tx.Rollback(ctx)
-					}
-				}
-			}
-			if err == nil {
-				break
-			}
-		}
-		log.Warn("public ingress startup reconciliation pending; ingress remains closed", "error", err)
-		timer := time.NewTimer(10 * time.Second)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
+func reconcilePublicIngressStartup(ctx context.Context, controller *ingress.Client, db *pgxpool.Pool) error {
+	if err := controller.Disable(ctx); err != nil {
+		return err
 	}
+	var requested bool
+	if err := db.QueryRow(ctx, "SELECT public_access_enabled FROM app_settings WHERE singleton=TRUE").Scan(&requested); err != nil {
+		return err
+	}
+	if !requested {
+		return nil
+	}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "UPDATE app_settings SET public_access_enabled=FALSE, updated_at=now() WHERE singleton=TRUE"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO audit_logs(actor, action, metadata) VALUES ('system', 'public_access.startup_closed', '{\"reason\":\"server_startup\"}'::jsonb)"); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
 
+func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpool.Pool, lease *atomic.Bool, log *slog.Logger) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			lease.Store(false)
 			disableCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			if err := controller.Disable(disableCtx); err != nil {
 				log.Warn("close public ingress during shutdown", "error", err)
@@ -217,17 +209,15 @@ func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpoo
 				log.Warn("read public ingress setting for heartbeat", "error", err)
 				continue
 			}
-			if !enabled {
-				lease.Store(false)
+			if !enabled || !lease.Load() {
 				continue
 			}
-			if lease.Load() {
-				heartbeatCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-				if err := controller.Heartbeat(heartbeatCtx); err != nil {
-					log.Warn("public ingress heartbeat failed", "error", err)
-				}
-				cancel()
+			heartbeatCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			if err := controller.Heartbeat(heartbeatCtx); err != nil {
+				lease.Store(false)
+				log.Warn("public ingress heartbeat failed", "error", err)
 			}
+			cancel()
 		}
 	}
 }

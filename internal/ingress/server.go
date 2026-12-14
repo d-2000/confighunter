@@ -31,10 +31,10 @@ type Config struct {
 }
 
 type Status struct {
-	Enabled             bool       `json:"enabled"`
-	CertificateReady    bool       `json:"certificate_ready"`
-	CertificateExpires  *time.Time `json:"certificate_expires_at,omitempty"`
-	ErrorCode           string     `json:"error_code,omitempty"`
+	Enabled            bool       `json:"enabled"`
+	CertificateReady   bool       `json:"certificate_ready"`
+	CertificateExpires *time.Time `json:"certificate_expires_at,omitempty"`
+	ErrorCode          string     `json:"error_code,omitempty"`
 }
 
 type Server struct {

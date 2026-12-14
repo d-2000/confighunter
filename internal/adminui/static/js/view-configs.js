@@ -38,7 +38,7 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
         { key: "src", label: "منبع", cls: "col-num", sort: r => (S.ins[r.id] || {}).source_count, render: r => fmt.int((S.ins[r.id] || {}).source_count) },
         { key: "meas", label: "وضعیت تست", sort: r => { const x = S.ins[r.id] || {}; return x.benchmark_state ? "0" + x.benchmark_state : x.last_measured_at ? "2" + x.last_measured_at : "1"; }, render: testBadge },
         { key: "vis", label: "نمایش", render: r => h("span", { class: "muted" }, fmt.label("visibility", r.visibility)) },
-        { key: "act", label: "", cls: "col-act", render: r => h("span", { class: "row-actions" }, W.iconBtn("play", "اجرای تست TCP برای این کانفیگ", async () => { await runBench(r.id, "quick"); load(); }), h("button", { class: "icon-btn", "aria-label": "عملیات", onclick: e => rowMenu(e.currentTarget, r) }, CH.icon("more"))) }
+        { key: "act", label: "", cls: "col-act", render: r => h("span", { class: "row-actions" }, W.iconBtn("play", "اجرای تست TCP برای این کانفیگ", async () => { await runBench(r.id, "quick"); load(); }), W.iconBtn("copy", "کپی URI آخرین نسخه", () => copyLatest(r.id)), h("button", { class: "icon-btn", "aria-label": "عملیات", onclick: e => rowMenu(e.currentTarget, r) }, CH.icon("more"))) }
       ],
       onRow: r => detail(r, "info"),
       empty: W.empty({ icon: "layers", title: "کانفیگی یافت نشد", hint: "کانفیگ را وارد کنید یا منبعی را دریافت کنید.", action: W.btn("ورود کانفیگ", { icon: "plus", kind: "primary", onClick: () => importDrawer() }) })
@@ -82,9 +82,20 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
       CH.ui.menu(anchor, [
         { label: "جزئیات و ویرایش", icon: "edit", onClick: () => detail(r, "info") },
         { label: "امتیاز و نتایج تست", icon: "chart", onClick: () => detail(r, "scores") },
+        { label: "کپی URI آخرین نسخه", icon: "copy", onClick: () => copyLatest(r.id) },
         { label: "اجرای تست TCP (Quick)", icon: "wifi", onClick: () => runBench(r.id, "quick") },
         { label: "نسخه‌ها و دانلود", icon: "download", onClick: () => detail(r, "versions") },
         { label: "کپی شناسه", icon: "copy", onClick: () => CH.copy(r.id) }]);
+    }
+    async function copyLatest(id) {
+      try {
+        const response = await CH.api("/admin/configs/export", {
+          method: "POST", body: JSON.stringify({ config_ids: [id] }), raw: true
+        });
+        const uri = (await response.text()).trim();
+        if (!uri) throw new Error("محتوای کانفیگ خالی است.");
+        await CH.copy(uri);
+      } catch (e) { CH.ui.err(e); }
     }
     async function runBench(id, profile) {
       if (!await CH.ui.confirm({ title: "تأیید تست TCP", body: "فقط اتصال TCP سنجیده می‌شود؛ این کار پروکسی را اجرا یا عملکرد واقعی آن را تأیید نمی‌کند.", ok: "ثبت تست در صف" })) return;
@@ -149,6 +160,7 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
         body.append(h("div", { class: "stack-gap" },
           W.kv([["پروتکل", cur.protocol], ["وضعیت", W.status("config", cur.status)], ["اولین مشاهده", fmt.dt(cur.first_seen_at)], ["آخرین مشاهده", fmt.dt(cur.last_seen_at)], ["اثر انگشت", W.mono(cur.fingerprint)]]),
           h("p", { class: "note" }, CH.icon("shield", 16), "وضعیت «تأییدشده» فقط توسط خود سامانه تعیین می‌شود و دستی قابل تغییر نیست. محتوای کانفیگ در این پنل نمایش داده نمی‌شود."),
+          W.btn("کپی URI آخرین نسخه", { icon: "copy", kind: "secondary", onClick: () => copyLatest(cur.id) }),
           h("form", { class: "form-stack", onsubmit: e => e.preventDefault() }, W.field("نام نمایشی", name), W.field("یادداشت", notes), W.field("برچسب‌ها", tags), h("div", { class: "form-row" }, W.field("نمایش", vis), W.field("وضعیت", status)), save)));
       }
       async function scoresTab() {

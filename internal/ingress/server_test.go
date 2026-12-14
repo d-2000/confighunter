@@ -234,7 +234,7 @@ func TestVerifyCertificateChainUsesIntermediateAndChecksIP(t *testing.T) {
 		SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: "ConfigHunter test IP"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour),
 		IPAddresses: []net.IP{net.ParseIP("203.0.113.10")},
-		KeyUsage: x509.KeyUsageDigitalSignature,
+		KeyUsage:    x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	leafDER, err := x509.CreateCertificate(rand.Reader, leafTemplate, intermediate, &leafKey.PublicKey, intermediateKey)

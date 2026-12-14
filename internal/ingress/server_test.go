@@ -95,7 +95,7 @@ func TestEnableRequiresHeartbeatAndTrustedCertificate(t *testing.T) {
 	s, err := NewServer(Config{
 		ControlAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0", HTTPSAddr: "127.0.0.1:0",
 		UpstreamURL: "http://127.0.0.1:8080", Webroot: t.TempDir(),
-		PublicIP: "203.0.113.10", CertFile: filepath.Join(t.TempDir(), "missing.pem"),
+		PublicHost: "example.com", CertFile: filepath.Join(t.TempDir(), "missing.pem"),
 		KeyFile: filepath.Join(t.TempDir(), "missing.key"),
 	})
 	if err != nil {
@@ -115,13 +115,13 @@ func TestEnableRequiresHeartbeatAndTrustedCertificate(t *testing.T) {
 	}
 }
 
-func TestNewServerRejectsInvalidPublicIP(t *testing.T) {
+func TestNewServerRejectsInvalidPublicHost(t *testing.T) {
 	_, err := NewServer(Config{
 		ControlAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0", HTTPSAddr: "127.0.0.1:0",
-		UpstreamURL: "http://127.0.0.1:8080", Webroot: t.TempDir(), PublicIP: "example.com",
+		UpstreamURL: "http://127.0.0.1:8080", Webroot: t.TempDir(), PublicHost: "bad host",
 	})
 	if err == nil {
-		t.Fatal("expected invalid public IP to be rejected")
+		t.Fatal("expected invalid public hostname to be rejected")
 	}
 }
 

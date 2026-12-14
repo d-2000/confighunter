@@ -22,7 +22,7 @@ Duplicate counts are intentionally omitted because the current source/config lin
 
 ## Delivery and restart behavior
 
-The report date is the primary key in `telegram_daily_reports`. The server claims the date in the database before calling Telegram, so a restart or multiple server instances cannot send the same report date twice. Delivery outcomes are stored as `sent` or `failed`; error codes are redacted and never include the bot token.
+The server checks the schedule every 15 seconds. The report date is the primary key in `telegram_daily_reports`. The server claims the date in the database before calling Telegram, so a restart or multiple server instances cannot send the same report date twice. Delivery outcomes are stored as `sent` or `failed`; error codes are redacted and never include the bot token.
 
 This is an at-most-once policy: a failed delivery is recorded and is not automatically retried for that date. This avoids duplicate messages if Telegram accepted a message but the connection failed before the server received the response. A row left in `sending` indicates that the process stopped during delivery; it is not automatically resent.
 

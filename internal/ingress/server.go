@@ -263,7 +263,7 @@ func (s *Server) loadCertificate() (*tls.Certificate, *time.Time, error) {
 	if err := leaf.VerifyHostname(s.cfg.PublicIP); err != nil {
 		return nil, &leaf.NotAfter, errors.New("ingress: TLS certificate does not match configured public IP")
 	}
-	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: s.cfg.PublicIP, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); err != nil {
+	if err := verifyCertificateChain(leaf, cert.Certificate, s.cfg.PublicIP, nil); err != nil {
 		return nil, &leaf.NotAfter, errors.New("ingress: TLS certificate is not publicly trusted")
 	}
 	return &cert, &leaf.NotAfter, nil
@@ -349,4 +349,20 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func verifyCertificateChain(leaf *x509.Certificate, chain [][]byte, publicIP string, roots *x509.CertPool) error {
+	intermediates := x509.NewCertPool()
+	for _, der := range chain[1:] {
+		certificate, err := x509.ParseCertificate(der)
+		if err != nil {
+			return fmt.Errorf("ingress: parse intermediate certificate: %w", err)
+		}
+		intermediates.AddCert(certificate)
+	}
+	_, err := leaf.Verify(x509.VerifyOptions{
+		Roots: roots, Intermediates: intermediates, DNSName: publicIP,
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	})
+	return err
 }

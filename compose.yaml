@@ -94,7 +94,10 @@ services:
   certbot-renew:
     image: certbot/certbot:v5.4.0
     entrypoint: ["/bin/sh", "-c"]
-    command: ["while :; do certbot renew --webroot -w /var/www/acme --quiet || echo 'Certbot renewal attempt failed'; sleep 12h; done"]
+    command: ["while :; do if certbot renew --webroot -w /var/www/acme --quiet; then sleep 12h; else echo 'Certbot renewal attempt failed; retrying in 10 minutes'; sleep 10m; fi; done"]
+    depends_on:
+      ingress-proxy:
+        condition: service_started
     volumes:
       - acme_webroot:/var/www/acme
       - acme_certs:/etc/letsencrypt
@@ -116,6 +119,9 @@ services:
       - /var/www/acme
       - --ip-address
       - ${PUBLIC_ACCESS_IP:-}
+    depends_on:
+      ingress-proxy:
+        condition: service_started
     volumes:
       - acme_webroot:/var/www/acme
       - acme_certs:/etc/letsencrypt

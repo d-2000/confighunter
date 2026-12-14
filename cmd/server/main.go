@@ -19,6 +19,7 @@ import (
 	"github.com/d-2000/confighunter/internal/logging"
 	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/d-2000/confighunter/internal/storage"
+	"github.com/d-2000/confighunter/internal/telegramreport"
 )
 
 func main() {
@@ -37,6 +38,13 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
+
+	reporter, err := telegramreport.New(db, os.Getenv("TELEGRAM_BOT_TOKEN"), os.Getenv("TELEGRAM_REPORT_CHAT_ID"), log)
+	if err != nil {
+		log.Error("initialize Telegram daily reporter", "error", err)
+		os.Exit(1)
+	}
+	go reporter.Run(ctx)
 
 	mux := http.NewServeMux()
 	mux.Handle("/", adminui.Handler())
@@ -90,6 +98,7 @@ func main() {
 		(api.IsolatedBenchmarkHandler{DB: db, Enabled: os.Getenv("ISOLATED_BENCHMARK_ENQUEUE_ENABLED") == "true" && os.Getenv("RUNNER_CONTROL_ENABLED") == "true"}).Register(adminMux)
 		(api.ScoringHandler{DB: db}).Register(adminMux)
 		(api.InsightsHandler{DB: db}).Register(adminMux)
+		(api.TelegramReportSettingsHandler{DB: db, DeliveryConfigured: os.Getenv("TELEGRAM_BOT_TOKEN") != "" && os.Getenv("TELEGRAM_REPORT_CHAT_ID") != ""}).Register(adminMux)
 		probeHandler.RegisterAdmin(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",

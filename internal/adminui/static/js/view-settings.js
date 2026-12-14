@@ -20,11 +20,45 @@ CH.register({ id: "settings", title: "تنظیمات", icon: "gear", group: "س�
     const density = W.segmented([["comfortable", "راحت"], ["compact", "فشرده"]], CH.prefs.density, v => { CH.prefs.density = v; CH.savePrefs(); CH.applyPrefs(); });
     const auto = W.select([["0", "خاموش"], ["15", "هر ۱۵ ثانیه"], ["30", "هر ۳۰ ثانیه"], ["60", "هر ۱ دقیقه"], ["300", "هر ۵ دقیقه"]], String(CH.prefs.autoRefresh || 0), { "aria-label": "به‌روزرسانی خودکار", onchange: e => { CH.prefs.autoRefresh = Number(e.target.value); CH.savePrefs(); CH.startAuto(); CH.ui.ok("تنظیم ذخیره شد"); } });
     const sess = h("div");
+    const reportEnabled = h("input", { type: "checkbox", id: "tg-report-enabled" });
+    const reportTime = h("input", { type: "time", id: "tg-report-time", value: "09:00" });
+    const reportTimezone = h("input", { type: "text", id: "tg-report-timezone", value: "Asia/Tehran", placeholder: "Asia/Tehran", maxlength: "64" });
+    const reportStatus = h("div", { class: "muted" }, "در حال دریافت وضعیت گزارش…");
+    async function loadReport() {
+      const data = await CH.api("/admin/settings/telegram-report");
+      reportEnabled.checked = !!data.enabled;
+      reportTime.value = data.send_time || "09:00";
+      reportTimezone.value = data.timezone || "Asia/Tehran";
+      const credential = data.delivery_configured
+        ? "اتصال ربات تلگرام پیکربندی شده است."
+        : "برای ارسال، TELEGRAM_BOT_TOKEN و TELEGRAM_REPORT_CHAT_ID باید در فایل .env سرور تنظیم شوند.";
+      const latest = data.latest_report;
+      const delivery = !latest ? "هنوز گزارشی ثبت نشده است."
+        : latest.status === "sent" ? "آخرین گزارش " + latest.date + " با موفقیت ارسال شد؛ کانفیگ تازه: " + fmt.int(latest.new_configs) + "، منابع بررسی‌شده: " + fmt.int(latest.sources_checked)
+        : latest.status === "failed" ? "ارسال گزارش " + latest.date + " ناموفق بود؛ کد خطا: " + (latest.error_code || "نامشخص")
+        : "ارسال گزارش " + latest.date + " در وضعیت نامشخص متوقف شده است.";
+      CH.clear(reportStatus).append(h("p", null, credential), h("p", null, delivery));
+    }
+    async function saveReport() {
+      const data = await CH.api("/admin/settings/telegram-report", { method: "PUT", body: JSON.stringify({
+        enabled: reportEnabled.checked, send_time: reportTime.value, timezone: reportTimezone.value.trim()
+      }) });
+      CH.ui.ok("تنظیمات گزارش روزانه ذخیره شد");
+      await loadReport();
+    }
+    const reportCard = W.card({ title: "گزارش روزانه تلگرام", subtitle: "گزارش هر روز، درباره‌ی روز تقویمی قبل ارسال می‌شود.", body: h("div", { class: "form-stack" },
+      h("label", { class: "field-label", for: "tg-report-enabled" }, "فعال‌سازی گزارش روزانه"),
+      reportEnabled,
+      W.field("ساعت ارسال", reportTime),
+      W.field("منطقه‌ی زمانی (IANA)", reportTimezone),
+      reportStatus,
+      W.btn("ذخیره تنظیمات گزارش", { icon: "check", onClick: () => saveReport().catch(CH.ui.err) })
+    ) });
     el.append(h("div", { class: "view-stack" }, h("div", { class: "view-head" }, h("div", null, h("h2", null, "تنظیمات"), h("p", { class: "muted" }, "ظاهر پنل، به‌روزرسانی خودکار و وضعیت سیستم"))),
       h("div", { class: "grid-2" },
         W.card({ title: "ظاهر و رفتار", subtitle: "این تنظیمات فقط روی همین مرورگر ذخیره می‌شوند", body: h("div", { class: "form-stack" }, W.field("تم", theme), W.field("تراکم جدول‌ها", density), W.field("به‌روزرسانی خودکار صفحه‌ی فعال", auto)) }),
         W.card({ title: "نشست", body: sess })),
-      W.card({ title: "سلامت سیستم", actions: W.btn("بررسی دوباره", { icon: "refresh", size: "sm", onClick: check }), body: health }),
+      reportCard,\n      W.card({ title: "سلامت سیستم", actions: W.btn("بررسی دوباره", { icon: "refresh", size: "sm", onClick: check }), body: health }),
       h("div", { class: "grid-2" },
         W.card({ title: "میانبرهای صفحه‌کلید", body: h("ul", { class: "plain-list shortcuts" }, SHORTCUTS.map(([k, d]) => h("li", { class: "row-between" }, h("span", null, d), h("kbd", { class: "kbd" }, k)))) }),
         W.card({ title: "وضعیت امنیتی", body: h("ul", { class: "plain-list" },

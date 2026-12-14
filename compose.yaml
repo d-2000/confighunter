@@ -38,6 +38,8 @@ services:
       CONFIG_ENCRYPTION_KEYS_FILE: /run/secrets/config-encryption-keys.json
       ISOLATED_BENCHMARK_ENQUEUE_ENABLED: ${ISOLATED_BENCHMARK_ENQUEUE_ENABLED:-false}
       RUNNER_CONTROL_ENABLED: ${RUNNER_CONTROL_ENABLED:-false}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_REPORT_CHAT_ID: ${TELEGRAM_REPORT_CHAT_ID:-}
     volumes:
       - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
     ports:

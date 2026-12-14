@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	_ "time/tzdata"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -154,12 +156,12 @@ func (s *Service) send(ctx context.Context, message string) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewBufferString(form.Encode()))
 	if err != nil {
-		return fmt.Errorf("create Telegram request: %w", err)
+		return errors.New("could not create Telegram request")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("Telegram transport: %w", err)
+		return errors.New("Telegram transport failed")
 	}
 	defer resp.Body.Close()
 	var payload struct {

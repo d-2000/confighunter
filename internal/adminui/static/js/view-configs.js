@@ -31,7 +31,7 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
       columns: [
         { key: "name", label: "کانفیگ", sort: r => label(r).toLowerCase(), render: r => h("div", { class: "cell-main" },
           h("b", null, label(r)),
-          h("span", { class: "muted" }, (r.protocol || "").toUpperCase() + " · " + fmt.label("config", r.status)),
+          h("span", { class: "muted" }, (r.protocol || "").toUpperCase() + " · " + fmt.label("config", r.status) + " · " + fmt.int((S.ins[r.id] || {}).source_count) + " منبع"),
           h("span", { class: "muted mono-sm" }, r.fingerprint ? r.fingerprint.slice(0, 16) + "…" : r.id)) },
         { key: "score", label: "امتیاز اتصال", sort: r => { const g = bestRegion(S.ins[r.id]); return g && g.score; }, render: r => {
           const g = bestRegion(S.ins[r.id]), reliability = g && g.components && g.components.reliability_pct;

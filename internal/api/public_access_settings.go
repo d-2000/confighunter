@@ -163,14 +163,14 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 func (h PublicAccessSettingsHandler) recordFailedChange(actor string, attemptedEnabled bool, reason string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
+	if _, err := h.DB.Exec(ctx, "UPDATE app_settings SET public_access_enabled=FALSE, updated_at=now() WHERE singleton=TRUE"); err != nil {
+		return
+	}
 	tx, err := h.DB.Begin(ctx)
 	if err != nil {
 		return
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "UPDATE app_settings SET public_access_enabled=FALSE, updated_at=now() WHERE singleton=TRUE"); err != nil {
-		return
-	}
 	if err := writeAudit(ctx, tx, actor, "public_access.change_failed", map[string]any{
 		"attempted_enabled": attemptedEnabled, "error_code": reason,
 	}); err != nil {

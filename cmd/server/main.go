@@ -121,7 +121,7 @@ func main() {
 		(api.ScoringHandler{DB: db}).Register(adminMux)
 		(api.InsightsHandler{DB: db}).Register(adminMux)
 		(api.TelegramReportSettingsHandler{DB: db, DeliveryConfigured: strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")) != "" && strings.TrimSpace(os.Getenv("TELEGRAM_REPORT_CHAT_ID")) != ""}).Register(adminMux)
-		(api.PublicAccessSettingsHandler{DB: db, Controller: publicIngressController, PublicIP: os.Getenv("PUBLIC_ACCESS_IP"), Lease: &ingressLease}).Register(adminMux)
+		(api.PublicAccessSettingsHandler{DB: db, Controller: publicIngressController, PublicHost: os.Getenv("PUBLIC_ACCESS_HOST"), HTTPSPort: os.Getenv("PUBLIC_ACCESS_HTTPS_PORT"), CertificatePath: os.Getenv("PUBLIC_ACCESS_CERT_PATH"), KeyPath: os.Getenv("PUBLIC_ACCESS_KEY_PATH"), Lease: &ingressLease}).Register(adminMux)
 		probeHandler.RegisterAdmin(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",

@@ -48,7 +48,7 @@ func New(db *pgxpool.Pool, token, chatID string, logger *slog.Logger) (*Service,
 	}
 	return &Service{
 		db: db, token: strings.TrimSpace(token), chatID: strings.TrimSpace(chatID),
-		client: &http.Client{Timeout: 12 * time.Second}, logger: logger,
+		client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}, logger: logger,
 	}, nil
 }
 

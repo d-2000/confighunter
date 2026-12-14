@@ -40,7 +40,7 @@ CH.register({ id: "settings", title: "تنظیمات", icon: "gear", group: "س�
       CH.clear(reportStatus).append(h("p", null, credential), h("p", null, delivery));
     }
     async function saveReport() {
-      const data = await CH.api("/admin/settings/telegram-report", { method: "PUT", body: JSON.stringify({
+      await CH.api("/admin/settings/telegram-report", { method: "PUT", body: JSON.stringify({
         enabled: reportEnabled.checked, send_time: reportTime.value, timezone: reportTimezone.value.trim()
       }) });
       CH.ui.ok("تنظیمات گزارش روزانه ذخیره شد");

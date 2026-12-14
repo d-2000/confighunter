@@ -32,7 +32,12 @@ function route() {
 
 function buildNav() {
   const groups = {};
-  for (const id of CH.order) (groups[CH.views[id].group] = groups[CH.views[id].group] || []).push(CH.views[id]);
+  const advanced = new Set(["scores", "jobs", "activity", "probes", "telegram"]);
+  for (const id of CH.order) {
+    const view = CH.views[id];
+    const group = advanced.has(id) ? "ابزارهای پیشرفته" : view.group;
+    (groups[group] = groups[group] || []).push(view);
+  }
   CH.clear($("#nav")).append(...Object.entries(groups).map(([g, list]) => h("div", { class: "nav-group" }, h("div", { class: "nav-label" }, g),
     ...list.map(v => h("a", { class: "nav-item", id: "nav-" + v.id, href: "#/" + v.id, "data-view": v.id, title: v.title + (v.keys ? " (g ثم " + v.keys + ")" : "") }, icon(v.icon, 19), h("span", null, v.title))))));
 }

@@ -44,6 +44,7 @@ func main() {
 	defer db.Close()
 
 	var ingressController *ingress.Client
+	var publicIngressController ingress.Controller
 	var ingressLease atomic.Bool
 	if endpoint := strings.TrimSpace(os.Getenv("INGRESS_CONTROL_ENDPOINT")); endpoint != "" {
 		ingressController, err = ingress.NewClient(endpoint)
@@ -56,6 +57,7 @@ func main() {
 			log.Warn("public ingress startup reconciliation failed; heartbeat remains disabled", "error", err)
 		}
 		startupCancel()
+		publicIngressController = ingressController
 		go maintainIngress(ctx, ingressController, db, &ingressLease, log)
 	}
 
@@ -119,7 +121,7 @@ func main() {
 		(api.ScoringHandler{DB: db}).Register(adminMux)
 		(api.InsightsHandler{DB: db}).Register(adminMux)
 		(api.TelegramReportSettingsHandler{DB: db, DeliveryConfigured: strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")) != "" && strings.TrimSpace(os.Getenv("TELEGRAM_REPORT_CHAT_ID")) != ""}).Register(adminMux)
-		(api.PublicAccessSettingsHandler{DB: db, Controller: ingressController, PublicIP: os.Getenv("PUBLIC_ACCESS_IP"), Lease: &ingressLease}).Register(adminMux)
+		(api.PublicAccessSettingsHandler{DB: db, Controller: publicIngressController, PublicIP: os.Getenv("PUBLIC_ACCESS_IP"), Lease: &ingressLease}).Register(adminMux)
 		probeHandler.RegisterAdmin(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",

@@ -115,6 +115,16 @@ func TestEnableRequiresHeartbeatAndTrustedCertificate(t *testing.T) {
 	}
 }
 
+func TestNewServerAcceptsValidPublicHost(t *testing.T) {
+	_, err := NewServer(Config{
+		ControlAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0", HTTPSAddr: "127.0.0.1:0",
+		UpstreamURL: "http://127.0.0.1:8080", Webroot: t.TempDir(), PublicHost: "config.softland.top",
+	})
+	if err != nil {
+		t.Fatalf("valid DNS hostname rejected: %v", err)
+	}
+}
+
 func TestNewServerRejectsInvalidPublicHost(t *testing.T) {
 	_, err := NewServer(Config{
 		ControlAddr: "127.0.0.1:0", HTTPAddr: "127.0.0.1:0", HTTPSAddr: "127.0.0.1:0",

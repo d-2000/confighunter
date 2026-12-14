@@ -17,7 +17,7 @@ func main() {
 		HTTPSAddr:   env("INGRESS_HTTPS_ADDR", ":8443"),
 		UpstreamURL: env("INGRESS_UPSTREAM_URL", "http://server:8080"),
 		Webroot:     env("ACME_WEBROOT", "/var/www/acme"),
-		PublicHost:   os.Getenv("PUBLIC_ACCESS_HOST"),
+		PublicHost:  os.Getenv("PUBLIC_ACCESS_HOST"),
 		CertFile:    os.Getenv("INGRESS_TLS_CERT_FILE"),
 		KeyFile:     os.Getenv("INGRESS_TLS_KEY_FILE"),
 	})

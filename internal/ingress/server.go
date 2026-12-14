@@ -44,7 +44,8 @@ type Server struct {
 	enabled   bool
 	tlsServer *http.Server
 	listener  net.Listener
-	lastError string
+	lastError      string
+	lastHeartbeat time.Time
 }
 
 func NewServer(cfg Config) (*Server, error) {
@@ -68,7 +69,7 @@ func (s *Server) Run(ctx context.Context) error {
 	errCh := make(chan error, 2)
 	go func() { errCh <- challenge.ListenAndServe() }()
 	go func() { errCh <- control.ListenAndServe() }()
-	ticker := time.NewTicker(5 * time.Minute)
+	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
@@ -87,9 +88,14 @@ func (s *Server) Run(ctx context.Context) error {
 		case <-ticker.C:
 			s.mu.Lock()
 			enabled := s.enabled
+			heartbeat := s.lastHeartbeat
 			s.mu.Unlock()
+			if enabled && (heartbeat.IsZero() || time.Since(heartbeat) > 60*time.Second) {
+				_ = s.Disable()
+				continue
+			}
 			if enabled {
-				if _, err := s.loadCertificate(); err != nil {
+				if _, _, err := s.loadCertificate(); err != nil {
 					_ = s.Disable()
 				}
 			}
@@ -101,6 +107,12 @@ func (s *Server) controlHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /internal/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.Status())
+	})
+	mux.HandleFunc("POST /internal/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.lastHeartbeat = time.Now()
+		s.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("POST /internal/enable", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.Enable(); err != nil {
@@ -136,6 +148,12 @@ func (s *Server) Status() Status {
 }
 
 func (s *Server) Enable() error {
+	s.mu.Lock()
+	heartbeat := s.lastHeartbeat
+	s.mu.Unlock()
+	if heartbeat.IsZero() || time.Since(heartbeat) > 60*time.Second {
+		return errors.New("ingress: control heartbeat is not current")
+	}
 	_, _, err := s.loadCertificate()
 	if err != nil {
 		s.mu.Lock()
@@ -145,6 +163,9 @@ func (s *Server) Enable() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.lastHeartbeat.IsZero() || time.Since(s.lastHeartbeat) > 60*time.Second {
+		return errors.New("ingress: control heartbeat expired")
+	}
 	if s.enabled {
 		return nil
 	}
@@ -279,6 +300,7 @@ func (s *Server) challengeHandler() http.Handler {
 func (s *Server) reverseProxy() http.Handler {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(s.upstream)
 			clientIP := remoteIP(pr.In.RemoteAddr)
 			pr.Out.Header.Del("Forwarded")
 			pr.Out.Header.Del("X-Forwarded-For")
@@ -295,7 +317,6 @@ func (s *Server) reverseProxy() http.Handler {
 			http.Error(w, "upstream unavailable", http.StatusBadGateway)
 		},
 	}
-	proxy.SetURL(s.upstream)
 	return proxy
 }
 

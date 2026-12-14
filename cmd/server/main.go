@@ -18,9 +18,11 @@ import (
 	"github.com/d-2000/confighunter/internal/configmanager"
 	"github.com/d-2000/confighunter/internal/discovery"
 	"github.com/d-2000/confighunter/internal/logging"
+	"github.com/d-2000/confighunter/internal/ingress"
 	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/d-2000/confighunter/internal/storage"
 	"github.com/d-2000/confighunter/internal/telegramreport"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -39,6 +41,16 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
+
+	var ingressController *ingress.Client
+	if endpoint := strings.TrimSpace(os.Getenv("INGRESS_CONTROL_ENDPOINT")); endpoint != "" {
+		ingressController, err = ingress.NewClient(endpoint)
+		if err != nil {
+			log.Error("configure public ingress controller", "error", err)
+			os.Exit(1)
+		}
+		go maintainIngress(ctx, ingressController, db, log)
+	}
 
 	reporter, err := telegramreport.New(db, os.Getenv("TELEGRAM_BOT_TOKEN"), os.Getenv("TELEGRAM_REPORT_CHAT_ID"), log)
 	if err != nil {
@@ -100,6 +112,7 @@ func main() {
 		(api.ScoringHandler{DB: db}).Register(adminMux)
 		(api.InsightsHandler{DB: db}).Register(adminMux)
 		(api.TelegramReportSettingsHandler{DB: db, DeliveryConfigured: strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")) != "" && strings.TrimSpace(os.Getenv("TELEGRAM_REPORT_CHAT_ID")) != ""}).Register(adminMux)
+		(api.PublicAccessSettingsHandler{DB: db, Controller: ingressController, PublicIP: os.Getenv("PUBLIC_ACCESS_IP")}).Register(adminMux)
 		probeHandler.RegisterAdmin(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",
@@ -110,7 +123,7 @@ func main() {
 		os.Exit(1)
 	}
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: requestLog(log, mux),
+		Addr: cfg.HTTPAddr, Handler: requestLog(log, api.TrustedProxyClientIP(cfg.IngressProxyPeers, mux)),
 		ReadTimeout: cfg.HTTPReadTimeout, WriteTimeout: cfg.HTTPWriteTimeout,
 		IdleTimeout: cfg.HTTPIdleTimeout,
 	}
@@ -142,4 +155,69 @@ func requestLog(log *slog.Logger, next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 		log.Info("http request", "method", r.Method, "path", r.URL.Path, "duration", time.Since(start).String())
 	})
+}
+
+func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpool.Pool, log *slog.Logger) {
+	for {
+		controlCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		err := controller.Disable(controlCtx)
+		cancel()
+		if err == nil {
+			var requested bool
+			if queryErr := db.QueryRow(ctx, "SELECT public_access_enabled FROM app_settings WHERE singleton=TRUE").Scan(&requested); queryErr != nil {
+				err = queryErr
+			} else if requested {
+				tx, beginErr := db.Begin(ctx)
+				if beginErr != nil {
+					err = beginErr
+				} else {
+					_, err = tx.Exec(ctx, "UPDATE app_settings SET public_access_enabled=FALSE, updated_at=now() WHERE singleton=TRUE")
+					if err == nil {
+						_, err = tx.Exec(ctx, "INSERT INTO audit_logs(actor, action, metadata) VALUES ('system', 'public_access.startup_closed', '{\"reason\":\"server_startup\"}'::jsonb)")
+					}
+					if err == nil {
+						err = tx.Commit(ctx)
+					} else {
+						_ = tx.Rollback(ctx)
+					}
+				}
+			}
+			if err == nil {
+				heartbeatCtx, heartbeatCancel := context.WithTimeout(ctx, 3*time.Second)
+				if heartbeatErr := controller.Heartbeat(heartbeatCtx); heartbeatErr != nil {
+					log.Warn("public ingress heartbeat failed", "error", heartbeatErr)
+				}
+				heartbeatCancel()
+				break
+			}
+		}
+		log.Warn("public ingress startup reconciliation pending; ingress remains closed", "error", err)
+		timer := time.NewTimer(10 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			disableCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if err := controller.Disable(disableCtx); err != nil {
+				log.Warn("close public ingress during shutdown", "error", err)
+			}
+			cancel()
+			return
+		case <-ticker.C:
+			heartbeatCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			if err := controller.Heartbeat(heartbeatCtx); err != nil {
+				log.Warn("public ingress heartbeat failed", "error", err)
+			}
+			cancel()
+		}
+	}
 }

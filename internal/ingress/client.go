@@ -37,6 +37,10 @@ func (c *Client) Disable(ctx context.Context) error {
 	return c.post(ctx, "/internal/disable")
 }
 
+func (c *Client) Heartbeat(ctx context.Context) error {
+	return c.post(ctx, "/internal/heartbeat")
+}
+
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint+"/internal/status", nil)
 	if err != nil {

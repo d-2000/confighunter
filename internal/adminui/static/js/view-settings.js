@@ -46,6 +46,45 @@ CH.register({ id: "settings", title: "تنظیمات", icon: "gear", group: "س�
       CH.ui.ok("تنظیمات گزارش روزانه ذخیره شد");
       await loadReport();
     }
+    const publicEnabled = h("input", { type: "checkbox", id: "public-access-enabled" });
+    const publicStatus = h("div", { class: "muted" }, "در حال دریافت وضعیت دسترسی عمومی…");
+    async function loadPublicAccess() {
+      const data = await CH.api("/admin/settings/public-access");
+      publicEnabled.checked = !!data.enabled;
+      const lines = [];
+      if (data.controller_available) {
+        lines.push(data.effective_enabled ? "وضعیت مؤثر: دسترسی HTTPS عمومی فعال است." : "وضعیت مؤثر: دسترسی HTTPS عمومی بسته است.");
+        lines.push(data.certificate_ready
+          ? "گواهی TLS معتبر است" + (data.certificate_expires_at ? "؛ انقضا: " + fmt.dt(data.certificate_expires_at) : "") + "."
+          : "گواهی TLS معتبر برای IP هنوز آماده نیست؛ تا آن زمان فعال‌سازی رد می‌شود.");
+      } else {
+        lines.push("سرویس کنترل ورودی در دسترس نیست؛ وضعیت عمومی قابل تأیید نیست.");
+      }
+      if (data.public_ip) lines.push("IP تنظیم‌شده: " + data.public_ip);
+      lines.push("با خاموش‌بودن این گزینه، پورت ۴۴۳ به پنل وصل نمی‌شود؛ پورت ۸۰ فقط برای اعتبارسنجی گواهی است.");
+      lines.push("پس از هر بار راه‌اندازی مجدد سرور، دسترسی عمومی به‌صورت امن بسته می‌شود و در صورت نیاز باید دوباره از پنل محلی یا تونل SSH فعال شود.");
+      CH.clear(publicStatus).append(...lines.map(line => h("p", null, line)));
+    }
+    async function savePublicAccess() {
+      if (publicEnabled.checked && !window.confirm("دسترسی HTTPS پنل از اینترنت عمومی فعال شود؟ فقط پس از آماده‌بودن گواهی معتبر IP این کار انجام می‌شود.")) {
+        await loadPublicAccess();
+        return;
+      }
+      try {
+        await CH.api("/admin/settings/public-access", { method: "PUT", body: JSON.stringify({ enabled: publicEnabled.checked }) });
+      } catch (error) {
+        await loadPublicAccess().catch(CH.ui.err);
+        throw error;
+      }
+      CH.ui.ok(publicEnabled.checked ? "دسترسی عمومی فعال شد" : "دسترسی عمومی بسته شد");
+      await loadPublicAccess();
+    }
+    const publicCard = W.card({ title: "دسترسی عمومی پنل", subtitle: "کنترل واقعی ورودی HTTPS؛ پیش‌فرض خاموش", body: h("div", { class: "form-stack" },
+      h("label", { class: "field-label", for: "public-access-enabled" }, "اجازه دسترسی از اینترنت به پنل"),
+      publicEnabled,
+      publicStatus,
+      W.btn("ذخیره وضعیت دسترسی", { icon: "shield", onClick: () => savePublicAccess().catch(CH.ui.err) })
+    ) });
     const reportCard = W.card({ title: "گزارش روزانه تلگرام", subtitle: "گزارش هر روز، درباره‌ی روز تقویمی قبل ارسال می‌شود.", body: h("div", { class: "form-stack" },
       h("label", { class: "field-label", for: "tg-report-enabled" }, "فعال‌سازی گزارش روزانه"),
       reportEnabled,
@@ -59,6 +98,7 @@ CH.register({ id: "settings", title: "تنظیمات", icon: "gear", group: "س�
         W.card({ title: "ظاهر و رفتار", subtitle: "این تنظیمات فقط روی همین مرورگر ذخیره می‌شوند", body: h("div", { class: "form-stack" }, W.field("تم", theme), W.field("تراکم جدول‌ها", density), W.field("به‌روزرسانی خودکار صفحه‌ی فعال", auto)) }),
         W.card({ title: "نشست", body: sess })),
       reportCard,
+      publicCard,
       W.card({ title: "سلامت سیستم", actions: W.btn("بررسی دوباره", { icon: "refresh", size: "sm", onClick: check }), body: health }),
       h("div", { class: "grid-2" },
         W.card({ title: "میانبرهای صفحه‌کلید", body: h("ul", { class: "plain-list shortcuts" }, SHORTCUTS.map(([k, d]) => h("li", { class: "row-between" }, h("span", null, d), h("kbd", { class: "kbd" }, k)))) }),
@@ -69,6 +109,8 @@ CH.register({ id: "settings", title: "تنظیمات", icon: "gear", group: "س�
           h("li", null, W.badge("CSP سخت‌گیرانه", "ok"), h("p", { class: "muted" }, "پنل بدون اسکریپت یا استایل inline و بدون منبع خارجی اجرا می‌شود."))) }))));
     this.refresh = async () => {
       check();
+      loadReport().catch(CH.ui.err);
+      loadPublicAccess().catch(CH.ui.err);
       CH.clear(sess).append(W.kv([["کاربر", CH.state.user], ["انقضای نشست", fmt.dt(CH.state.expires)], ["زمان باقی‌مانده", fmt.rel(CH.state.expires)]]),
         W.btn("خروج از حساب", { icon: "logout", kind: "danger-ghost", onClick: () => CH.logout() }));
     };

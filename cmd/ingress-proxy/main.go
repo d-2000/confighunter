@@ -13,8 +13,8 @@ import (
 func main() {
 	server, err := ingress.NewServer(ingress.Config{
 		ControlAddr: env("INGRESS_CONTROL_ADDR", "0.0.0.0:8094"),
-		HTTPAddr:    env("INGRESS_HTTP_ADDR", ":80"),
-		HTTPSAddr:   env("INGRESS_HTTPS_ADDR", ":443"),
+		HTTPAddr:    env("INGRESS_HTTP_ADDR", ":8080"),
+		HTTPSAddr:   env("INGRESS_HTTPS_ADDR", ":8443"),
 		UpstreamURL: env("INGRESS_UPSTREAM_URL", "http://server:8080"),
 		Webroot:     env("ACME_WEBROOT", "/var/www/acme"),
 		PublicIP:    os.Getenv("PUBLIC_ACCESS_IP"),

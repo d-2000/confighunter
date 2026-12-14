@@ -23,6 +23,7 @@ type Config struct {
 	DatabaseMinConns      int32
 	DatabaseConnectTTL    time.Duration
 	AdminHTTPTrustedPeers []net.IPNet
+	IngressProxyPeers     []net.IPNet
 }
 
 func Load() (Config, error) {
@@ -64,6 +65,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.AdminHTTPTrustedPeers, err = trustedPeerCIDRsEnv("ADMIN_HTTP_TRUSTED_PEERS"); err != nil {
+		return Config{}, err
+	}
+	if cfg.IngressProxyPeers, err = trustedPeerCIDRsEnv("INGRESS_PROXY_TRUSTED_PEERS"); err != nil {
 		return Config{}, err
 	}
 	if cfg.DatabaseMaxConns < 1 || cfg.DatabaseMinConns < 0 || cfg.DatabaseMinConns > cfg.DatabaseMaxConns {

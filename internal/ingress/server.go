@@ -211,15 +211,29 @@ func (s *Server) Enable() error {
 func (s *Server) Disable() error {
 	s.mu.Lock()
 	server := s.tlsServer
+	listener := s.listener
 	s.tlsServer = nil
 	s.listener = nil
 	s.enabled = false
 	s.lastError = ""
 	s.mu.Unlock()
-	if server != nil {
-		if err := server.Close(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+
+	if listener != nil {
+		if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			return err
 		}
+	}
+	if server != nil {
+		// Stop accepting new TLS connections immediately, but let the
+		// request that switched access off finish its response.
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := server.Shutdown(ctx); err != nil {
+				_ = server.Close()
+			}
+		}()
 	}
 	return nil
 }

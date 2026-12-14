@@ -118,3 +118,58 @@ func TestRemoteIPSupportsIPv6(t *testing.T) {
 		t.Fatalf("remoteIP = %q", got)
 	}
 }
+
+func TestDisableStopsAcceptingAndDrainsCurrentRequest(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	})}
+	s := &Server{enabled: true, listener: listener, tlsServer: server}
+	go func() { _ = server.Serve(listener) }()
+
+	responseCh := make(chan *http.Response, 1)
+	errorCh := make(chan error, 1)
+	go func() {
+		resp, err := http.Get("http://" + listener.Addr().String())
+		if err != nil {
+			errorCh <- err
+			return
+		}
+		responseCh <- resp
+	}()
+	select {
+	case <-started:
+	case err := <-errorCh:
+		t.Fatalf("request failed before handler started: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("request did not reach handler")
+	}
+
+	if err := s.Disable(); err != nil {
+		t.Fatalf("Disable() error = %v", err)
+	}
+	if _, err := net.DialTimeout("tcp", listener.Addr().String(), 100*time.Millisecond); err == nil {
+		t.Fatal("listener still accepts new connections after Disable")
+	}
+	time.Sleep(300 * time.Millisecond)
+	close(release)
+
+	select {
+	case err := <-errorCh:
+		t.Fatalf("in-flight request was interrupted: %v", err)
+	case resp := <-responseCh:
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("response status = %d, want 204", resp.StatusCode)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("in-flight request did not finish")
+	}
+}

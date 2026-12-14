@@ -2,7 +2,7 @@
 
 [فارسی](README.fa.md) · English
 
-ConfigHunter is a Go system developed in public for discovering public proxy-configuration sources, collecting and normalizing candidate configurations, validating them with controlled probes, scoring observed quality, and publishing selected results through private and public interfaces.
+ConfigHunter is a personal Go application for discovering public proxy-configuration sources, collecting and normalizing candidate configurations, testing selected candidates, ranking the results, and letting the owner copy a chosen configuration into their own client. It is not a traffic relay or a proxy server.
 
 > **Project status:** Active development. The repository contains source discovery and collection, configuration parsing and encrypted storage, administrator authentication, Persian admin console foundations, TCP-only benchmarking, regional scoring, authenticated probe APIs and agent workflows, and a fail-closed runner broker contract. Production deployment and real Xray/sing-box execution inside a security-certified isolated runtime are not complete.
 
@@ -12,8 +12,7 @@ ConfigHunter is a Go system developed in public for discovering public proxy-con
 - Parse, normalize, deduplicate, and version supported proxy configurations.
 - Measure connectivity safely and distinguish TCP reachability from real proxy-protocol performance.
 - Score configurations and sources using explainable, region-aware evidence.
-- Support controlled administration, authenticated probes, and selective publishing.
-- Provide a versioned API for a future pwbench integration.
+- Provide a simple, private administrator workflow for reviewing, testing, ranking, and copying configurations.
 
 ## Architecture
 
@@ -33,10 +32,10 @@ ConfigHunter is a Go system developed in public for discovering public proxy-con
 - Bounded TCP-connect benchmark profiles and region-scoped, explainable scoring.
 - Authenticated probe enrollment, heartbeat, job leasing, TCP task execution, and result submission.
 - Typed trusted-runner broker lifecycle contract with fail-closed cleanup behavior.
-- Optional scheduler (off by default) that queues collection of active sources, bounded TCP benchmarks, periodic scoring and history pruning; it never executes a config (see [docs/scheduler.md](docs/scheduler.md)).
+- Optional scheduler (off by default) that collects from active sources and maintains scores/history; it never queues benchmark jobs (see [docs/scheduler.md](docs/scheduler.md)).
 - Source scores reflect config quality, originality and supply freshness, not just whether the URL is reachable; oversized feeds are truncated at the per-source limit instead of rejected.
 
-See [the roadmap](docs/roadmap.md) for completed work, remaining work, and limitations.
+See [the personal v1 scope](docs/product-scope-personal-v1.md) for the agreed product boundary and [the roadmap](docs/roadmap.md) for implementation status.
 
 ## Important limitations
 

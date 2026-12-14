@@ -1,6 +1,6 @@
 # ConfigHunter v1.0 roadmap
 
-This roadmap tracks repository implementation, not production deployment. A checked item means code and/or tests are present; it does not imply production rollout or security certification.
+This roadmap tracks repository implementation, not production deployment. A checked item means code and/or tests are present; it does not imply production rollout or security certification. The immediate product target is the personal v1 defined in [product-scope-personal-v1.md](product-scope-personal-v1.md); publishing, relay, pwbench integration, multi-user operation, and elaborate reporting are deferred unless the owner explicitly revises that scope.
 
 ## P0 — Foundation
 - [x] Repository structure, Go entry points, configuration, logging, PostgreSQL connection, health/readiness endpoints.
@@ -86,13 +86,13 @@ This roadmap tracks repository implementation, not production deployment. A chec
 - [ ] Controlled HTTP connectivity through proxy, reliability, and bounded throughput tests.
 
 ## P4b — Automation
-- [x] Opt-in background scheduler in the worker (`SCHEDULER_ENABLED=true`): queues collection for active sources that are due (with failure back-off and a failure cap), queues bounded TCP-connect benchmarks for unmeasured or stale configs with queue back-pressure, recalculates scores and prunes history. Leader-locked so multiple workers never double-schedule. See `docs/scheduler.md`.
+- [x] Opt-in background scheduler in the worker (`SCHEDULER_ENABLED=true`): queues collection for active sources that are due (with failure back-off and a failure cap), recalculates scores, and prunes history. It never queues benchmark jobs. Leader-locked so multiple workers never double-schedule. See `docs/scheduler.md`.
 - [x] Oversized feeds are truncated at the per-source config limit (`truncated_at_limit` on the snapshot) instead of being rejected whole.
 - [ ] System-controlled promotion to `verified` (for example after repeated successful tests including a handshake stage). Today nothing assigns `verified`, the API forbids setting it by hand, and probe tasks require it, so probe benchmarks cannot be queued yet.
 - [ ] TLS/SNI handshake stage between TCP connect and engine tests.
 - [x] Admin console rewrite: dashboard with smart insights, sources/configs/scores/jobs/activity/probes/telegram/settings pages, command palette, dark/light themes, responsive layout (see `docs/admin-console.md`).
 - [x] Fixed audit logging for manual benchmarks, isolated benchmarks, probes and Telegram channels, which failed on real PostgreSQL.
-- [ ] Top-100 configs / top-5 subscriptions publishing endpoints and Telegram bot.
+- [ ] Top-100 configs / top-5 subscriptions publishing endpoints and Telegram bot. **Deferred beyond personal v1.**
 
 ## P5 — Scoring
 - [x] Versioned scoring schema with explainable component metadata and retained history.
@@ -114,14 +114,14 @@ This roadmap tracks repository implementation, not production deployment. A chec
 - [x] Expired-lease recovery, bounded retry/attempt exhaustion, replay rejection, and per-attempt history.
 - [ ] Additional concurrency, credential rotation, and regional attribution adversarial tests.
 - [ ] Operational verification that an Iran probe is physically/network located in Iran before trusting its region.
-- [ ] Private API and curated public publication profiles.
+- [ ] Private API and curated public publication profiles. **Deferred beyond personal v1.**
 
 ## P7 — Dashboard, backups, and pwbench integration
 - [ ] Operational dashboard with responsive desktop/mobile layouts, accessible components, and a consistent design system.
 - [ ] Internal Alpha manual encrypted recovery bundle and isolated-database restore implementation; perform a real disposable restore and verify all encrypted versions before marking complete.
 - [ ] Scheduled backups, retention policy, automated backup reporting/alerts, and production recovery/cutover runbook.
 - [ ] Alerts center and Telegram notifications with deduplication and retry.
-- [ ] Versioned pwbench integration contract and API-key scopes.
+- [ ] Versioned pwbench integration contract and API-key scopes. **Deferred beyond personal v1.**
 - [ ] End-to-end, security, restore, and release regression suite.
 
 ## P8 — Production operations (separate approval)

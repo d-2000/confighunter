@@ -19,8 +19,7 @@ Status: implemented in the repository; production ingress is not deployed or ena
 The operator obtains and renews the certificate out of band (for example, using an ACME DNS-01 challenge). ConfigHunter does not run Certbot and does not require public port 80 for certificate issuance.
 
 1. Set `PUBLIC_ACCESS_HOST` to the exact DNS name used in the browser, for example `config.softland.top`.
-2. Set `TLS_HOST_DIR` to a host directory containing `fullchain.pem` and `privkey.pem`. The directory is mounted read-only into the ingress proxy at `/run/tls`.
-3. Set `PUBLIC_ACCESS_CERT_PATH` and `PUBLIC_ACCESS_KEY_PATH` to the corresponding host paths. These paths are displayed in Settings for operator guidance; the proxy itself reads the fixed container paths `/run/tls/fullchain.pem` and `/run/tls/privkey.pem`.
+2. Set `PUBLIC_ACCESS_CERT_PATH` and `PUBLIC_ACCESS_KEY_PATH` to the exact host paths of `fullchain.pem` and `privkey.pem`. Compose mounts those two files individually, read-only, at `/run/tls/fullchain.pem` and `/run/tls/privkey.pem` inside the ingress proxy. The paths shown in Settings are the paths actually used by the deployment.
 4. Set `PUBLIC_ACCESS_HTTPS_PORT=18443` (or another free high port). Host TCP `443` remains reserved for NX/Xray inbound. The application API remains on loopback `127.0.0.1:8080`.
 5. Validate the Compose configuration, then recreate the ingress proxy during a controlled maintenance step. Do not give the application Docker socket or host-management privileges to apply port changes.
 6. Confirm the certificate is ready in Settings. Public access remains off until the administrator explicitly enables it.
@@ -44,7 +43,7 @@ Before production deployment, verify that:
 - DNS for the configured hostname resolves to the VPS public address;
 - the hosting firewall permits inbound TCP `18443` (or the configured HTTPS port), while TCP `443` remains assigned to NX;
 - the certificate chain is publicly trusted, contains the configured hostname in its SAN, and has more than 24 hours remaining;
-- `TLS_HOST_DIR` contains readable certificate files and is mounted read-only;
+- the configured certificate and key files exist and are readable by the rootless Docker service, and are mounted read-only;
 - `docker compose config --quiet` succeeds after editing `.env`;
 - login, TOTP, session cookies, CSRF/origin checks, and per-client login throttling work through the proxy;
 - disabling access closes the HTTPS listener, and the SSH tunnel still reaches the local panel.

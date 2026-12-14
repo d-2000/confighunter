@@ -19,6 +19,8 @@ import (
 	"time"
 )
 
+const heartbeatTimeout = 45 * time.Second
+
 type Config struct {
 	ControlAddr string
 	HTTPAddr    string
@@ -90,7 +92,7 @@ func (s *Server) Run(ctx context.Context) error {
 			enabled := s.enabled
 			heartbeat := s.lastHeartbeat
 			s.mu.Unlock()
-			if enabled && (heartbeat.IsZero() || time.Since(heartbeat) > 45*time.Second) {
+			if enabled && (heartbeat.IsZero() || time.Since(heartbeat) > heartbeatTimeout) {
 				_ = s.Disable()
 				continue
 			}
@@ -151,7 +153,7 @@ func (s *Server) Enable() error {
 	s.mu.Lock()
 	heartbeat := s.lastHeartbeat
 	s.mu.Unlock()
-	if heartbeat.IsZero() || time.Since(heartbeat) > 60*time.Second {
+	if heartbeat.IsZero() || time.Since(heartbeat) > heartbeatTimeout {
 		return errors.New("ingress: control heartbeat is not current")
 	}
 	_, _, err := s.loadCertificate()
@@ -163,7 +165,7 @@ func (s *Server) Enable() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.lastHeartbeat.IsZero() || time.Since(s.lastHeartbeat) > 60*time.Second {
+	if s.lastHeartbeat.IsZero() || time.Since(s.lastHeartbeat) > heartbeatTimeout {
 		return errors.New("ingress: control heartbeat expired")
 	}
 	if s.enabled {

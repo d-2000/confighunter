@@ -183,11 +183,6 @@ func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpoo
 				}
 			}
 			if err == nil {
-				heartbeatCtx, heartbeatCancel := context.WithTimeout(ctx, 3*time.Second)
-				if heartbeatErr := controller.Heartbeat(heartbeatCtx); heartbeatErr != nil {
-					log.Warn("public ingress heartbeat failed", "error", heartbeatErr)
-				}
-				heartbeatCancel()
 				break
 			}
 		}

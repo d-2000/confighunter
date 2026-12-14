@@ -213,11 +213,24 @@ func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpoo
 			cancel()
 			return
 		case <-ticker.C:
-			heartbeatCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			if err := controller.Heartbeat(heartbeatCtx); err != nil {
-				log.Warn("public ingress heartbeat failed", "error", err)
+			var enabled bool
+			if err := db.QueryRow(ctx, "SELECT public_access_enabled FROM app_settings WHERE singleton=TRUE").Scan(&enabled); err != nil {
+				log.Warn("read public ingress setting for heartbeat", "error", err)
+				continue
 			}
-			cancel()
+			if enabled {
+				heartbeatCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				if err := controller.Heartbeat(heartbeatCtx); err != nil {
+					log.Warn("public ingress heartbeat failed", "error", err)
+				}
+				cancel()
+			} else {
+				disableCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				if err := controller.Disable(disableCtx); err != nil {
+					log.Warn("public ingress remains closed while setting is off", "error", err)
+				}
+				cancel()
+			}
 		}
 	}
 }

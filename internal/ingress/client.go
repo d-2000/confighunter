@@ -13,6 +13,7 @@ import (
 type Controller interface {
 	Enable(context.Context) error
 	Disable(context.Context) error
+	Heartbeat(context.Context) error
 	Status(context.Context) (Status, error)
 }
 

@@ -86,6 +86,7 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if h.Controller == nil {
+		h.recordFailedChange(session.Username, *in.Enabled, "ingress_controller_unavailable")
 		writeAuthError(w, http.StatusServiceUnavailable, "public ingress controller is unavailable")
 		return
 	}
@@ -93,15 +94,24 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 	defer cancel()
 	var controlErr error
 	if *in.Enabled {
-		controlErr = h.Controller.Enable(ctx)
+		controlErr = h.Controller.Heartbeat(ctx)
+		if controlErr == nil {
+			controlErr = h.Controller.Enable(ctx)
+		}
 	} else {
 		controlErr = h.Controller.Disable(ctx)
 	}
 	if controlErr != nil {
+		// If a control request timed out after applying its change, force the
+		// desired state off and stop lease heartbeats so the proxy closes.
+		disableCtx, disableCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = h.Controller.Disable(disableCtx)
+		disableCancel()
+		h.recordFailedChange(session.Username, *in.Enabled, "ingress_change_failed")
 		if *in.Enabled {
 			writeAuthError(w, http.StatusConflict, "public access was not enabled; check the IP TLS certificate and ingress service")
 		} else {
-			writeAuthError(w, http.StatusServiceUnavailable, "public access state could not be confirmed")
+			writeAuthError(w, http.StatusServiceUnavailable, "public access could not be confirmed closed; the proxy will fail closed")
 		}
 		return
 	}
@@ -148,4 +158,23 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 		"enabled": *in.Enabled, "effective_enabled": *in.Enabled,
 		"controller_available": true, "public_ip": h.PublicIP,
 	})
+}
+
+func (h PublicAccessSettingsHandler) recordFailedChange(actor string, attemptedEnabled bool, reason string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	tx, err := h.DB.Begin(ctx)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "UPDATE app_settings SET public_access_enabled=FALSE, updated_at=now() WHERE singleton=TRUE"); err != nil {
+		return
+	}
+	if err := writeAudit(ctx, tx, actor, "public_access.change_failed", map[string]any{
+		"attempted_enabled": attemptedEnabled, "error_code": reason,
+	}); err != nil {
+		return
+	}
+	_ = tx.Commit(ctx)
 }

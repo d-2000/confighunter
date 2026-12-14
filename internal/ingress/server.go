@@ -69,7 +69,7 @@ func (s *Server) Run(ctx context.Context) error {
 	errCh := make(chan error, 2)
 	go func() { errCh <- challenge.ListenAndServe() }()
 	go func() { errCh <- control.ListenAndServe() }()
-	ticker := time.NewTicker(15 * time.Second)
+	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
@@ -90,7 +90,7 @@ func (s *Server) Run(ctx context.Context) error {
 			enabled := s.enabled
 			heartbeat := s.lastHeartbeat
 			s.mu.Unlock()
-			if enabled && (heartbeat.IsZero() || time.Since(heartbeat) > 60*time.Second) {
+			if enabled && (heartbeat.IsZero() || time.Since(heartbeat) > 45*time.Second) {
 				_ = s.Disable()
 				continue
 			}

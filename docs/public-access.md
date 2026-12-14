@@ -41,8 +41,8 @@ The certificate and ACME webroot are held in named Docker volumes. The certifica
 ## Security and deployment checks
 
 Before production deployment, verify that:
-- rootless Docker can publish host ports 80 and 443 on this VPS and that no other service owns them;
-- the hosting firewall permits inbound TCP 80 and 443 when public access is desired;
+- rootless Docker can publish host ports 80 and 443 on this VPS and that no other service owns them; do not switch to rootful Docker to work around a rootless port-binding issue;
+- the hosting firewall permits inbound TCP 80 continuously for certificate issuance/renewal, and TCP 443 when public HTTPS access is desired;
 - the VPS public IPv4 is stable and matches `PUBLIC_ACCESS_IP`;
 - the initial certificate can be issued and renewal succeeds;
 - the public URL uses `https://<PUBLIC_ACCESS_IP>/`, not plain HTTP;

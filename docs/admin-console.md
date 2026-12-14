@@ -8,7 +8,7 @@ The console is a dependency-free single-page app embedded in the server binary (
 | --- | --- |
 | Overview | KPIs, smart insights (rule-based hints computed from live state), pipeline status, 24h TCP activity, protocol and status charts, top sources and configs, recent activity |
 | Sources | Filter, search and sort; per-source score and fetch health; refresh now; status changes with the server-side rules; edit; single add and bulk import with preview |
-| Configs | Filter, search, sort; best regional score, latency and reliability per config; detail drawer (metadata, regional score breakdown, test history, versions); bulk export, bulk TCP test and bulk status change; import with preview; CSV of the list |
+| Configs | Compact list with config identity/status, regional TCP score and stability, latency, and latest TCP test; detail drawer (metadata, regional score breakdown, test history, versions); bulk export, bulk TCP test and bulk status change; import with preview; CSV of the list |
 | Scores | Sources and configs rankings with components, region filter, recalculation, CSV, methodology |
 | Jobs | Queue filter by status and type, error codes, duration |
 | Activity | Audit log with Persian action labels and an actor filter |

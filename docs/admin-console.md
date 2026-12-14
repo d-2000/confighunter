@@ -18,6 +18,10 @@ The console is a dependency-free single-page app embedded in the server binary (
 
 Config content is never displayed. `verified` cannot be set from the UI because the API forbids it.
 
+## Navigation groups
+
+The primary workspace navigation contains Overview, Sources and Configs. Settings stays under System. Scores, Jobs, Activity, Probes and Telegram remain available under **Advanced tools**; grouping them does not remove their routes, APIs, data or command-palette shortcuts.
+
 ## Shortcuts
 
 `Ctrl/Cmd+K` command palette, `/` focus search, `g` then `o s c r j a p t x` jump to a page, `R` refresh, `T` theme, `?` help.

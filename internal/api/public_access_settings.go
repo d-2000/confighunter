@@ -11,13 +11,13 @@ import (
 )
 
 type PublicAccessSettingsHandler struct {
-	DB         *pgxpool.Pool
-	Controller ingress.Controller
-	PublicHost string
-	HTTPSPort string
+	DB              *pgxpool.Pool
+	Controller      ingress.Controller
+	PublicHost      string
+	HTTPSPort       string
 	CertificatePath string
-	KeyPath string
-	Lease      *atomic.Bool
+	KeyPath         string
+	Lease           *atomic.Bool
 }
 
 type publicAccessSettingsInput struct {

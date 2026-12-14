@@ -38,13 +38,13 @@ type Status struct {
 }
 
 type Server struct {
-	cfg       Config
-	upstream  *url.URL
-	mu        sync.Mutex
-	enabled   bool
-	tlsServer *http.Server
-	listener  net.Listener
-	lastError      string
+	cfg           Config
+	upstream      *url.URL
+	mu            sync.Mutex
+	enabled       bool
+	tlsServer     *http.Server
+	listener      net.Listener
+	lastError     string
 	lastHeartbeat time.Time
 }
 

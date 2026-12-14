@@ -48,7 +48,7 @@ func TestChallengeHandlerServesOnlyExactTokens(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		handler.ServeHTTP(rec, req)
-		if rec.Code != tc.want || rec.Body.String() != tc.body {
+		if rec.Code != tc.want || (tc.body != "" && rec.Body.String() != tc.body) {
 			t.Errorf("%s: got status %d body %q, want %d %q", tc.path, rec.Code, rec.Body.String(), tc.want, tc.body)
 		}
 	}

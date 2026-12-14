@@ -99,3 +99,15 @@ func TestEmptyRequiredValue(t *testing.T) {
 		t.Fatal("Load() expected empty HTTP_ADDR error")
 	}
 }
+
+func TestLoadIngressProxyPeers(t *testing.T) {
+	setValidEnvironment(t)
+	t.Setenv("INGRESS_PROXY_TRUSTED_PEERS", "172.33.0.2/32")
+	got, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if len(got.IngressProxyPeers) != 1 || !got.IngressProxyPeers[0].Contains(net.IPv4(172, 33, 0, 2)) {
+		t.Fatalf("IngressProxyPeers = %v, want 172.33.0.2/32", got.IngressProxyPeers)
+	}
+}

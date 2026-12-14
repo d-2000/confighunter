@@ -13,12 +13,13 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/serve
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/rotate-keys ./cmd/rotate-keys \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/bootstrap-admin ./cmd/bootstrap-admin \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/verify-backup ./cmd/verify-backup \
- && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/export-keyring ./cmd/export-keyring
+ && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/export-keyring ./cmd/export-keyring \
+ && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ingress-proxy ./cmd/ingress-proxy
 
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/ /app/
 COPY migrations/ /app/migrations/
 USER nonroot:nonroot
-EXPOSE 8080
+EXPOSE 8080 8443
 ENTRYPOINT ["/app/server"]

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -17,10 +18,12 @@ import (
 	"github.com/d-2000/confighunter/internal/config"
 	"github.com/d-2000/confighunter/internal/configmanager"
 	"github.com/d-2000/confighunter/internal/discovery"
+	"github.com/d-2000/confighunter/internal/ingress"
 	"github.com/d-2000/confighunter/internal/logging"
 	"github.com/d-2000/confighunter/internal/pipeline"
 	"github.com/d-2000/confighunter/internal/storage"
 	"github.com/d-2000/confighunter/internal/telegramreport"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -39,6 +42,24 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
+
+	var ingressController *ingress.Client
+	var publicIngressController ingress.Controller
+	var ingressLease atomic.Bool
+	if endpoint := strings.TrimSpace(os.Getenv("INGRESS_CONTROL_ENDPOINT")); endpoint != "" {
+		ingressController, err = ingress.NewClient(endpoint)
+		if err != nil {
+			log.Error("configure public ingress controller", "error", err)
+			os.Exit(1)
+		}
+		startupCtx, startupCancel := context.WithTimeout(ctx, 5*time.Second)
+		if err := reconcilePublicIngressStartup(startupCtx, ingressController, db); err != nil {
+			log.Warn("public ingress startup reconciliation failed; heartbeat remains disabled", "error", err)
+		}
+		startupCancel()
+		publicIngressController = ingressController
+		go maintainIngress(ctx, ingressController, db, &ingressLease, log)
+	}
 
 	reporter, err := telegramreport.New(db, os.Getenv("TELEGRAM_BOT_TOKEN"), os.Getenv("TELEGRAM_REPORT_CHAT_ID"), log)
 	if err != nil {
@@ -100,6 +121,7 @@ func main() {
 		(api.ScoringHandler{DB: db}).Register(adminMux)
 		(api.InsightsHandler{DB: db}).Register(adminMux)
 		(api.TelegramReportSettingsHandler{DB: db, DeliveryConfigured: strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")) != "" && strings.TrimSpace(os.Getenv("TELEGRAM_REPORT_CHAT_ID")) != ""}).Register(adminMux)
+		(api.PublicAccessSettingsHandler{DB: db, Controller: publicIngressController, PublicIP: os.Getenv("PUBLIC_ACCESS_IP"), Lease: &ingressLease}).Register(adminMux)
 		probeHandler.RegisterAdmin(adminMux)
 		mux.Handle("/admin/", (api.AdminMiddleware{
 			Service: authService, SecureOrigin: cfg.AppEnv == "production",
@@ -110,7 +132,7 @@ func main() {
 		os.Exit(1)
 	}
 	server := &http.Server{
-		Addr: cfg.HTTPAddr, Handler: requestLog(log, mux),
+		Addr: cfg.HTTPAddr, Handler: requestLog(log, api.TrustedProxyClientIP(cfg.IngressProxyPeers, mux)),
 		ReadTimeout: cfg.HTTPReadTimeout, WriteTimeout: cfg.HTTPWriteTimeout,
 		IdleTimeout: cfg.HTTPIdleTimeout,
 	}
@@ -142,4 +164,60 @@ func requestLog(log *slog.Logger, next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 		log.Info("http request", "method", r.Method, "path", r.URL.Path, "duration", time.Since(start).String())
 	})
+}
+
+func reconcilePublicIngressStartup(ctx context.Context, controller *ingress.Client, db *pgxpool.Pool) error {
+	disableErr := controller.Disable(ctx)
+	var requested bool
+	if err := db.QueryRow(ctx, "SELECT public_access_enabled FROM app_settings WHERE singleton=TRUE").Scan(&requested); err != nil {
+		return errors.Join(disableErr, err)
+	}
+	if !requested {
+		return disableErr
+	}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return errors.Join(disableErr, err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "UPDATE app_settings SET public_access_enabled=FALSE, updated_at=now() WHERE singleton=TRUE"); err != nil {
+		return errors.Join(disableErr, err)
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO audit_logs(actor, action, metadata) VALUES ('system', 'public_access.startup_closed', '{\"reason\":\"server_startup\"}'::jsonb)"); err != nil {
+		return errors.Join(disableErr, err)
+	}
+	return errors.Join(disableErr, tx.Commit(ctx))
+}
+
+func maintainIngress(ctx context.Context, controller *ingress.Client, db *pgxpool.Pool, lease *atomic.Bool, log *slog.Logger) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			lease.Store(false)
+			disableCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			if err := controller.Disable(disableCtx); err != nil {
+				log.Warn("close public ingress during shutdown", "error", err)
+			}
+			cancel()
+			return
+		case <-ticker.C:
+			var enabled bool
+			if err := db.QueryRow(ctx, "SELECT public_access_enabled FROM app_settings WHERE singleton=TRUE").Scan(&enabled); err != nil {
+				lease.Store(false)
+				log.Warn("read public ingress setting for heartbeat", "error", err)
+				continue
+			}
+			if !enabled || !lease.Load() {
+				continue
+			}
+			heartbeatCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			if err := controller.Heartbeat(heartbeatCtx); err != nil {
+				lease.Store(false)
+				log.Warn("public ingress heartbeat failed", "error", err)
+			}
+			cancel()
+		}
+	}
 }

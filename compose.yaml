@@ -40,14 +40,91 @@ services:
       RUNNER_CONTROL_ENABLED: ${RUNNER_CONTROL_ENABLED:-false}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_REPORT_CHAT_ID: ${TELEGRAM_REPORT_CHAT_ID:-}
+      INGRESS_CONTROL_ENDPOINT: http://ingress-proxy:8094
+      INGRESS_PROXY_TRUSTED_PEERS: ${INGRESS_PROXY_TRUSTED_PEERS:-172.33.0.2/32}
+      PUBLIC_ACCESS_IP: ${PUBLIC_ACCESS_IP:-}
     volumes:
       - ${CONFIG_ENCRYPTION_KEYS_HOST_PATH:?Set CONFIG_ENCRYPTION_KEYS_HOST_PATH}:/run/secrets/config-encryption-keys.json:ro
     ports:
       - "127.0.0.1:8080:8080"
+    networks:
+      default: {}
+      ingress_control: {}
     depends_on:
       postgres:
         condition: service_healthy
+      ingress-proxy:
+        condition: service_started
     restart: unless-stopped
+
+  ingress-proxy:
+    image: confighunter:${APP_VERSION:-local}
+    build: .
+    entrypoint: ["/app/ingress-proxy"]
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.5
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=8m
+    environment:
+      INGRESS_CONTROL_ADDR: 172.33.0.2:8094
+      INGRESS_HTTP_ADDR: :8080
+      INGRESS_HTTPS_ADDR: :8443
+      INGRESS_UPSTREAM_URL: http://server:8080
+      ACME_WEBROOT: /var/www/acme
+      PUBLIC_ACCESS_IP: ${PUBLIC_ACCESS_IP:-}
+      INGRESS_TLS_CERT_FILE: /etc/letsencrypt/live/${PUBLIC_ACCESS_IP:-unset}/fullchain.pem
+      INGRESS_TLS_KEY_FILE: /etc/letsencrypt/live/${PUBLIC_ACCESS_IP:-unset}/privkey.pem
+    ports:
+      - "0.0.0.0:80:8080"
+      - "0.0.0.0:443:8443"
+    volumes:
+      - acme_webroot:/var/www/acme:ro
+      - acme_certs:/etc/letsencrypt:ro
+    networks:
+      ingress_control:
+        ipv4_address: 172.33.0.2
+    restart: unless-stopped
+
+  certbot-renew:
+    image: certbot/certbot:v5.4.0
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["while :; do if certbot renew --webroot -w /var/www/acme --quiet; then sleep 12h; else echo 'Certbot renewal attempt failed; retrying in 10 minutes'; sleep 10m; fi; done"]
+    depends_on:
+      ingress-proxy:
+        condition: service_started
+    volumes:
+      - acme_webroot:/var/www/acme
+      - acme_certs:/etc/letsencrypt
+    restart: unless-stopped
+
+  certbot-issue:
+    image: certbot/certbot:v5.4.0
+    profiles: ["ops"]
+    entrypoint: ["certbot"]
+    command:
+      - certonly
+      - --non-interactive
+      - --agree-tos
+      - --register-unsafely-without-email
+      - --preferred-profile
+      - shortlived
+      - --webroot
+      - -w
+      - /var/www/acme
+      - --ip-address
+      - ${PUBLIC_ACCESS_IP:-}
+    depends_on:
+      ingress-proxy:
+        condition: service_started
+    volumes:
+      - acme_webroot:/var/www/acme
+      - acme_certs:/etc/letsencrypt
 
   worker:
     image: confighunter:${APP_VERSION:-local}
@@ -181,6 +258,8 @@ services:
 
 volumes:
   postgres_data:
+  acme_webroot:
+  acme_certs:
 
 networks:
   default: {}
@@ -199,3 +278,8 @@ networks:
     ipam:
       config:
         - subnet: 172.32.0.0/24
+  ingress_control:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.33.0.0/24

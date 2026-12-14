@@ -27,7 +27,7 @@ type Config struct {
 	HTTPSAddr   string
 	UpstreamURL string
 	Webroot     string
-	PublicIP    string
+	PublicHost  string
 	CertFile    string
 	KeyFile     string
 }
@@ -59,8 +59,8 @@ func NewServer(cfg Config) (*Server, error) {
 	if err != nil || upstream.Scheme != "http" || upstream.Host == "" {
 		return nil, errors.New("ingress: upstream must be an absolute HTTP URL")
 	}
-	if cfg.PublicIP != "" && net.ParseIP(cfg.PublicIP) == nil {
-		return nil, errors.New("ingress: PUBLIC_ACCESS_IP must be an IP address")
+	if cfg.PublicHost != "" && !validDNSName(cfg.PublicHost) {
+		return nil, errors.New("ingress: PUBLIC_ACCESS_HOST must be a valid DNS hostname")
 	}
 	return &Server{cfg: cfg, upstream: upstream}, nil
 }
@@ -241,8 +241,8 @@ func (s *Server) Disable() error {
 }
 
 func (s *Server) loadCertificate() (*tls.Certificate, *time.Time, error) {
-	if s.cfg.PublicIP == "" || s.cfg.CertFile == "" || s.cfg.KeyFile == "" {
-		return nil, nil, errors.New("ingress: public IP certificate is not configured")
+	if s.cfg.PublicHost == "" || s.cfg.CertFile == "" || s.cfg.KeyFile == "" {
+		return nil, nil, errors.New("ingress: domain certificate is not configured")
 	}
 	cert, err := tls.LoadX509KeyPair(s.cfg.CertFile, s.cfg.KeyFile)
 	if err != nil {
@@ -260,10 +260,10 @@ func (s *Server) loadCertificate() (*tls.Certificate, *time.Time, error) {
 	if now.Before(leaf.NotBefore) || !leaf.NotAfter.After(now.Add(24*time.Hour)) {
 		return nil, &leaf.NotAfter, errors.New("ingress: TLS certificate is expired or has less than 24 hours remaining")
 	}
-	if err := leaf.VerifyHostname(s.cfg.PublicIP); err != nil {
-		return nil, &leaf.NotAfter, errors.New("ingress: TLS certificate does not match configured public IP")
+	if err := leaf.VerifyHostname(s.cfg.PublicHost); err != nil {
+		return nil, &leaf.NotAfter, errors.New("ingress: TLS certificate does not match configured hostname")
 	}
-	if err := verifyCertificateChain(leaf, cert.Certificate, s.cfg.PublicIP, nil); err != nil {
+	if err := verifyCertificateChain(leaf, cert.Certificate, s.cfg.PublicHost, nil); err != nil {
 		return nil, &leaf.NotAfter, errors.New("ingress: TLS certificate is not publicly trusted")
 	}
 	return &cert, &leaf.NotAfter, nil
@@ -351,7 +351,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func verifyCertificateChain(leaf *x509.Certificate, chain [][]byte, publicIP string, roots *x509.CertPool) error {
+func verifyCertificateChain(leaf *x509.Certificate, chain [][]byte, serverName string, roots *x509.CertPool) error {
 	intermediates := x509.NewCertPool()
 	for _, der := range chain[1:] {
 		certificate, err := x509.ParseCertificate(der)
@@ -361,8 +361,29 @@ func verifyCertificateChain(leaf *x509.Certificate, chain [][]byte, publicIP str
 		intermediates.AddCert(certificate)
 	}
 	_, err := leaf.Verify(x509.VerifyOptions{
-		Roots: roots, Intermediates: intermediates, DNSName: publicIP,
+		Roots: roots, Intermediates: intermediates, DNSName: serverName,
 		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	})
 	return err
+}
+
+func validDNSName(host string) bool {
+	if host == "" || len(host) > 253 || strings.TrimSpace(host) != host || strings.ToLower(host) != host || net.ParseIP(host) != nil {
+		return false
+	}
+	labels := strings.Split(host, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, ch := range label {
+			if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }

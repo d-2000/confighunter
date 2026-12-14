@@ -56,17 +56,21 @@ CH.register({ id: "settings", title: "تنظیمات", icon: "gear", group: "س�
         lines.push(data.effective_enabled ? "وضعیت مؤثر: دسترسی HTTPS عمومی فعال است." : "وضعیت مؤثر: دسترسی HTTPS عمومی بسته است.");
         lines.push(data.certificate_ready
           ? "گواهی TLS معتبر است" + (data.certificate_expires_at ? "؛ انقضا: " + fmt.dt(data.certificate_expires_at) : "") + "."
-          : "گواهی TLS معتبر برای IP هنوز آماده نیست؛ تا آن زمان فعال‌سازی رد می‌شود.");
+          : "گواهی TLS معتبر برای دامنه هنوز آماده نیست؛ تا آن زمان فعال‌سازی رد می‌شود.");
       } else {
         lines.push("سرویس کنترل ورودی در دسترس نیست؛ وضعیت عمومی قابل تأیید نیست.");
       }
-      if (data.public_ip) lines.push("IP تنظیم‌شده: " + data.public_ip);
-      lines.push("با خاموش‌بودن این گزینه، پورت ۴۴۳ به پنل وصل نمی‌شود؛ پورت ۸۰ فقط برای اعتبارسنجی گواهی است.");
+      if (data.public_host) lines.push("دامنه: " + data.public_host);
+      if (data.https_port) lines.push("پورت HTTPS عمومی: " + data.https_port);
+      if (data.certificate_path) lines.push("مسیر گواهی روی میزبان: " + data.certificate_path);
+      if (data.key_path) lines.push("مسیر کلید خصوصی روی میزبان: " + data.key_path);
+      lines.push("گواهی را خارج از برنامه تهیه و در مسیرهای بالا قرار دهید. فایل‌ها فقط به‌صورت read-only در اختیار پراکسی ورودی هستند.");
+      lines.push("پورت HTTPS از طریق PUBLIC_ACCESS_HTTPS_PORT در فایل .env تغییر می‌کند؛ پس از تغییر، سرویس ingress-proxy باید با تأیید مدیر دوباره راه‌اندازی شود.");
       lines.push("پس از هر بار راه‌اندازی مجدد سرور، دسترسی عمومی به‌صورت امن بسته می‌شود و در صورت نیاز باید دوباره از پنل محلی یا تونل SSH فعال شود.");
       CH.clear(publicStatus).append(...lines.map(line => h("p", null, line)));
     }
     async function savePublicAccess() {
-      if (publicEnabled.checked && !window.confirm("دسترسی HTTPS پنل از اینترنت عمومی فعال شود؟ فقط پس از آماده‌بودن گواهی معتبر IP این کار انجام می‌شود.")) {
+      if (publicEnabled.checked && !window.confirm("دسترسی HTTPS پنل از اینترنت عمومی فعال شود؟ فقط پس از آماده‌بودن گواهی معتبر دامنه این کار انجام می‌شود.")) {
         await loadPublicAccess();
         return;
       }

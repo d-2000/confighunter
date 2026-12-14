@@ -11,10 +11,13 @@ import (
 )
 
 type PublicAccessSettingsHandler struct {
-	DB         *pgxpool.Pool
-	Controller ingress.Controller
-	PublicIP   string
-	Lease      *atomic.Bool
+	DB              *pgxpool.Pool
+	Controller      ingress.Controller
+	PublicHost      string
+	HTTPSPort       string
+	CertificatePath string
+	KeyPath         string
+	Lease           *atomic.Bool
 }
 
 type publicAccessSettingsInput struct {
@@ -40,7 +43,8 @@ func (h PublicAccessSettingsHandler) get(w http.ResponseWriter, r *http.Request)
 	result := map[string]any{
 		"enabled": requested, "effective_enabled": false,
 		"controller_available": false, "certificate_ready": false,
-		"public_ip": h.PublicIP,
+		"public_host": h.PublicHost, "https_port": h.HTTPSPort,
+		"certificate_path": h.CertificatePath, "key_path": h.KeyPath,
 	}
 	if h.Controller != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -114,7 +118,7 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 		disableCancel()
 		h.recordFailedChange(session.Username, *in.Enabled, "ingress_change_failed")
 		if *in.Enabled {
-			writeAuthError(w, http.StatusConflict, "public access was not enabled; check the IP TLS certificate and ingress service")
+			writeAuthError(w, http.StatusConflict, "public access was not enabled; check the domain TLS certificate and ingress service")
 		} else {
 			writeAuthError(w, http.StatusServiceUnavailable, "public access could not be confirmed closed; the proxy will fail closed")
 		}
@@ -143,7 +147,7 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 		action = "public_access.enabled"
 	}
 	if err := writeAudit(ctx, tx, session.Username, action, map[string]any{
-		"enabled": *in.Enabled, "public_ip": h.PublicIP,
+		"enabled": *in.Enabled, "public_host": h.PublicHost, "https_port": h.HTTPSPort,
 	}); err != nil {
 		if *in.Enabled {
 			_ = h.Controller.Disable(context.Background())
@@ -164,7 +168,8 @@ func (h PublicAccessSettingsHandler) update(w http.ResponseWriter, r *http.Reque
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled": *in.Enabled, "effective_enabled": *in.Enabled,
-		"controller_available": true, "public_ip": h.PublicIP,
+		"controller_available": true, "public_host": h.PublicHost, "https_port": h.HTTPSPort,
+		"certificate_path": h.CertificatePath, "key_path": h.KeyPath,
 	})
 }
 

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -48,11 +49,14 @@ func TestChallengeHandlerServesOnlyExactTokens(t *testing.T) {
 }
 
 func TestReverseProxyOverwritesForwardedHeaders(t *testing.T) {
+	var mu sync.Mutex
 	var gotHost, gotFor, gotProto string
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		gotHost = r.Host
 		gotFor = r.Header.Get("X-Forwarded-For")
 		gotProto = r.Header.Get("X-Forwarded-Proto")
+		mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer upstream.Close()
@@ -74,6 +78,8 @@ func TestReverseProxyOverwritesForwardedHeaders(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204", rec.Code)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if gotHost != "37.221.114.12" || gotFor != "203.0.113.7" || gotProto != "https" {
 		t.Fatalf("forwarded values = host %q, for %q, proto %q", gotHost, gotFor, gotProto)
 	}

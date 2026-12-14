@@ -29,15 +29,18 @@ CH.register({ id: "configs", title: "کانفیگ‌ها", icon: "layers", group
       selectable: true,
       onSelect: sel => { S.sel = new Set(sel); drawBulk(); },
       columns: [
-        { key: "name", label: "کانفیگ", sort: r => label(r).toLowerCase(), render: r => h("div", { class: "cell-main" }, h("b", null, label(r)), h("span", { class: "muted mono-sm" }, r.fingerprint ? r.fingerprint.slice(0, 16) + "…" : r.id)) },
-        { key: "protocol", label: "پروتکل", sort: r => r.protocol, render: r => W.badge(r.protocol, "neutral", false) },
-        { key: "status", label: "وضعیت", sort: r => r.status, render: r => W.status("config", r.status) },
-        { key: "score", label: "امتیاز", sort: r => { const g = bestRegion(S.ins[r.id]); return g && g.score; }, render: r => { const g = bestRegion(S.ins[r.id]); return g && g.score != null ? h("span", { class: "with-chip" }, W.score(g.score, g.confidence), h("span", { class: "chip" }, g.region)) : h("span", { class: "muted" }, "—"); } },
+        { key: "name", label: "کانفیگ", sort: r => label(r).toLowerCase(), render: r => h("div", { class: "cell-main" },
+          h("b", null, label(r)),
+          h("span", { class: "muted" }, (r.protocol || "").toUpperCase() + " · " + fmt.label("config", r.status)),
+          h("span", { class: "muted mono-sm" }, r.fingerprint ? r.fingerprint.slice(0, 16) + "…" : r.id)) },
+        { key: "score", label: "امتیاز اتصال", sort: r => { const g = bestRegion(S.ins[r.id]); return g && g.score; }, render: r => {
+          const g = bestRegion(S.ins[r.id]), reliability = g && g.components && g.components.reliability_pct;
+          return g && g.score != null ? h("div", { class: "cell-main" },
+            h("span", { class: "with-chip" }, W.score(g.score, g.confidence), h("span", { class: "chip" }, g.region)),
+            h("span", { class: "muted" }, "پایداری TCP: " + (reliability != null ? fmt.pct(reliability) : "—"))) : h("span", { class: "muted" }, "امتیاز موجود نیست");
+        } },
         { key: "lat", label: "تأخیر", cls: "col-num", sort: r => lat(bestRegion(S.ins[r.id])), render: r => fmt.ms(lat(bestRegion(S.ins[r.id]))) },
-        { key: "rel", label: "پایداری", cls: "col-num", sort: r => { const g = bestRegion(S.ins[r.id]); return g && g.components && g.components.reliability_pct; }, render: r => { const g = bestRegion(S.ins[r.id]); return g && g.components && g.components.reliability_pct != null ? fmt.pct(g.components.reliability_pct) : "—"; } },
-        { key: "src", label: "منبع", cls: "col-num", sort: r => (S.ins[r.id] || {}).source_count, render: r => fmt.int((S.ins[r.id] || {}).source_count) },
-        { key: "meas", label: "وضعیت تست TCP", sort: r => { const x = S.ins[r.id] || {}; return x.benchmark_state ? "0" + x.benchmark_state : x.last_measured_at ? "2" + x.last_measured_at : "1"; }, render: testBadge },
-        { key: "vis", label: "نمایش", render: r => h("span", { class: "muted" }, fmt.label("visibility", r.visibility)) },
+        { key: "meas", label: "آخرین تست TCP", sort: r => { const x = S.ins[r.id] || {}; return x.benchmark_state ? "0" + x.benchmark_state : x.last_measured_at ? "2" + x.last_measured_at : "1"; }, render: testBadge },
         { key: "act", label: "", cls: "col-act", render: r => h("span", { class: "row-actions" }, W.iconBtn("play", "اجرای تست TCP برای این کانفیگ", async () => { await runBench(r.id, "quick"); load(); }), W.iconBtn("copy", "کپی URI آخرین نسخه", () => copyLatest(r.id)), h("button", { class: "icon-btn", "aria-label": "عملیات", onclick: e => rowMenu(e.currentTarget, r) }, CH.icon("more"))) }
       ],
       onRow: r => detail(r, "info"),
